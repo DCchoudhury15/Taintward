@@ -50,8 +50,8 @@ import string
 import sys
 import threading
 import warnings
+from collections.abc import Mapping  # not typing.Mapping: isinstance on that is slow
 from types import FrameType
-from typing import Mapping
 
 from taintward.core.doe import Sensitivity
 from taintward.sdk import _walk
@@ -469,16 +469,25 @@ def _is_key_to_scan(k) -> bool:
 
 def _redact_walk(value, destination: str, r: "Redactor", subject, placeholders):
     # detect imports this module, so it is imported here, on first use.
-    from taintward.sdk.detect import detect_text, safe_str
+    from taintward.sdk.detect import _SCOPE, detect_text, safe_str
 
-    return _walk_redact(value, destination, r, subject, placeholders, detect_text, safe_str)
+    return _walk_redact(value, destination, r, subject, placeholders, detect_text, safe_str,
+                        _SCOPE.get())
 
 
-def _walk_redact(value, destination, r, subject, placeholders, detect_text, safe_str):
+def _walk_redact(value, destination, r, subject, placeholders, detect_text, safe_str, scope):
     """The body of _redact_walk, with the detect functions passed in (an
-    import statement on every value of a payload was a measurable cost)."""
-    rest = (destination, r, subject, placeholders, detect_text, safe_str)
+    import statement on every value of a payload was a measurable cost).
+    ``scope``: the detection scope's results, or None."""
+    rest = (destination, r, subject, placeholders, detect_text, safe_str, scope)
     t = type(value)
+    if t is str and placeholders is None and scope is not None:
+        # What detect_text would return, without its call and list copy.
+        hit = scope.get(value)
+        if hit is not None:
+            if not any(d.is_sensitive for d in hit):
+                return value
+            return r.redact_text(value, list(hit), destination, subject=subject)
     if t is list:  # the common containers first: the checks below are slower
         return [_walk_redact(v, *rest) for v in value]
     if t is dict:

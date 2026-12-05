@@ -11,14 +11,18 @@ how much sensitive data it finds, how often it raises a false alarm, and how
 much time it adds to every tool call. Everything here can be re-run from the
 `bench/` folder.
 
-Four rounds of work are recorded here. Round 1 added JWT and private key
+Seven rounds of work are recorded here. Round 1 added JWT and private key
 recognizers. Round 2 (the "fast path") fixed the two problems round 1 found:
 detection was far too slow, and half of all clean payloads were flagged.
 Round 3 (gap G9) is about data outside the US formats and is measured on
 outside data only: see [Results on outside data](#results-on-outside-data).
 Round 4 made every call about twice as fast with exactly the same results:
 see [Round 4: speed](#round-4-speed). Round 5 is about big payloads and
-async agents: see [Round 5](#round-5-big-payloads-and-async-agents).
+async agents: see [Round 5](#round-5-big-payloads-and-async-agents). Round 6
+finds names that sit alone under a JSON key, which spaCy mostly missed: see
+[Round 6](#round-6-names-under-json-keys). Round 7 is about tool results
+that pass through the MCP gateway: see
+[Round 7](#round-7-tool-results-through-the-gateway).
 
 ## Summary
 
@@ -687,6 +691,210 @@ huge payload could split the rest, but that would make it at most about 1.5
 to 2 times faster, so it is not done. Many calls at once already scale
 with processes.
 
+## Round 6: names under JSON keys
+
+spaCy finds a name by the words around it. Tool data is mostly JSON, and a
+name there usually sits alone under a key: `{"customer": "Helmar
+Biyikli"}`. With no words around it, spaCy found about a third of such
+names. The benchmark payload of this page has one: its first row,
+`{"name": "Lukas Sharma", "email": ...}`, went out of a wrapped call
+unmasked. Round 6 uses the key as the evidence
+(`taintward/sdk/_names.py`).
+
+### What changed
+
+* **Name keys** (`first_name`, `last_name`, `surname`, `full_name`,
+  `cardholder_name`, `vorname`, `nachname`, `prenom`, `cognome`,
+  `achternaam`, ...): the whole value is a name when it is one to five
+  words of letters and not a placeholder (`Unknown`, `N/A`) or a company
+  (`Acme Corp`, `Richards and Sons`).
+* **Role keys** (`customer`, `client`, `owner`, `assignee`, `author`,
+  `created_by`, `assigned_to`, `cliente`, ...): these also hold companies,
+  teams and things, so the value must be shaped like a full name (two to
+  four capitalized words), at least one word must be missing from the
+  English dictionary that ships with the spaCy model (its WordNet word
+  lists), and spaCy must not have called the whole value an organization
+  or a place (`Austin` in `Austin Mbeki` does not stop it, see round 7).
+  `Helmar Biyikli` counts; `Premium Plan`, `Platform Team` and `Golden Gate
+  Bridge` do not. Common English names (`John Smith`) are left to spaCy,
+  which knows them well; when spaCy finds only part of a name (`Chen` in
+  `Priya Chen`), the whole value is taken.
+* **A plain `name` key** (also `displayName`, `nombre`, `nom`, ...) holds
+  anything, and many companies are named after people (`Hewlett Packard`,
+  `Rolls Royce`), so the value cannot decide. The other keys of the same
+  object do: `date_of_birth`, `gender` or `first_name` make it a name key,
+  `email` or `phone` (or a parent key such as `customers`) a role key, and
+  `ticker`, `website`, `population` or `price` leave it to spaCy, as does an
+  object with none of these.
+* `TAINTWARD_KEY_NAMES=0` (or `detect.set_key_names(False)`) turns all of
+  it off; the results are then those of round 5.
+
+The TypeScript SDK has no spaCy and already found names under name keys
+(`packages/taintward-js/src/detect/names.ts`). Round 6 brings the Python
+SDK and the gateway to the same point, with the extra checks above for keys
+that also hold companies, teams and places.
+
+### Numbers
+
+`bench/external/run_key_names.py` puts labeled names from the outside data
+(ai4privacy full names, given names and surnames in 8 languages; gretel
+`name` spans) under person keys, and labeled company names (gretel), city
+names (ai4privacy), hand-written product names and 59 well-known companies
+and cities under the same keys and under other keys, in tables of 30 rows.
+The rule was tuned on one half of the data and is reported on the other
+(`bench/results/key_names.md`):
+
+| | off (round 5) | on |
+|---|---:|---:|
+| names found under person keys | 30.9% | **88.5%** |
+| other values flagged under person keys | 4.9% | 9.4% |
+| values flagged under other keys | 4.3% | 4.3% |
+
+| key | off | on |
+|---|---:|---:|
+| `first_name`, `last_name`, `vorname`, `cognome` | 7 to 13% | 99 to 100% |
+| `full_name`, `patient_name`, `cardholder_name` | 38 to 41% | 99 to 100% |
+| `customer`, `owner`, `assignee`, `author` | 35 to 45% | 93 to 97% |
+| `name` next to `date_of_birth` | 40.8% | 99.6% |
+| `name` next to `email` | 35.4% | 93.8% |
+| `name` in a list under `customers` | 42.1% | 93.3% |
+| `name` with nothing else to go by | 39.6% | 39.6% |
+
+The extra false alarms are mostly companies named after people: 32% of the
+well-known companies and cities under `customer` (6.7% before), 36% under
+`name` next to `email` (7.8% before), and 26% of gretel company names put
+under `full_name`, which real data rarely does. Under `customer` and
+`client` the gretel company names went from 5 to 7% to 9 to 10%.
+
+On the datasets of the other sections nothing got worse: the 350 scores of
+the synthetic benchmark are the same, the ai4privacy results are the same,
+and gretel finds 2 more payloads with no new false alarm; every floor of
+`run_external.py --check` is met. In the 6,105 results of the round 4
+dump, 318 values changed, all for the better: a name that was missed is
+found (`Lukas Sharma`), or a name spaCy found in part is now masked whole
+(`Priya Chen`, where only `Chen` was found and `Priya` went out). No hit
+found before was lost.
+
+### Speed
+
+The rule costs about 7 µs for each value under a person key (spaCy takes
+about 150 µs per name). To pay for it:
+
+* The key-based rules for other countries' ids, phone numbers and street
+  addresses search for their key words (`passport`, `telefon`, `aadhaar`,
+  ...) in the lower-cased value without case folding when the value is
+  ASCII. Python folds the case of every character it compares in a
+  case-insensitive search, which made these searches 5 to 7 times slower.
+  On ASCII text both find matches at the same places. Street matching is
+  skipped in a value with no capital letter, which every street form needs,
+  and what each JSON key means is remembered. These rules take about a third
+  less time (1 MB: 203 to 245 ms before, 123 to 161 ms now, back to back).
+* Redaction and masking inside a call take a value's result straight from
+  the call's scope, and `_finish` returns at once for a value with no hits.
+
+A wrapped call on 1 KB takes about 3.0 ms instead of 3.5 ms (median of
+three back to back runs each). From 10 KB to 1 MB the time is the same as
+in round 5 within the noise of this laptop: the name rule costs what the
+changes above save. With the name rule off, the 6,105 results of the round
+4 dump are byte for byte the same as round 5.
+
+### Tried and dropped
+
+* Reading each repeated value with spaCy once per call instead of once per
+  copy: 3 times faster on tables that repeat names, but spaCy's answer for
+  a name depends on its neighbours, so each copy is another chance to find
+  it. On labeled tables names were found 48% of the time instead of 68%.
+* Running these rules' key word searches once over all values of a payload
+  joined together (as the regex rules do) and calling each rule only for
+  the values a match touches: slower (124 ms against 101 ms per MB), because
+  the case-insensitive search costs the same over the joined text.
+* Putting `Name:` before a value sent to spaCy: spaCy then finds 65% of
+  names alone instead of 44%, but also calls 26% of city names a person.
+
+## Round 7: tool results through the gateway
+
+An MCP server sends the result of a tool that returns a dict as JSON text,
+and for most tools that text is the only copy of the result. The gateway
+scanned it as one long string, which had three problems:
+
+* It was slow: a 10 KB result took about 0.5 s, and 100 KB took 2 to 3 s.
+* A result over `TAINTWARD_DETECT_MAX_CHARS` (500,000 characters) was one
+  value over the limit, so it was masked whole: the agent got `[SECRET]`
+  instead of its data.
+* The JSON keys were not used (round 6 relies on them). In a 100 KB table
+  of customer rows, 181 to 192 of the 735 names reached the agent
+  unmasked.
+
+### What changed
+
+* A text block that holds a JSON object or array is read as JSON
+  (`_json_text` in `taintward/gateway/server.py`): the keys count as
+  context, each value is masked on its own, and the text is written back
+  in its own style (indent, separators, escapes). Text with nothing to mask
+  is passed on as it came.
+* Two kinds of JSON text are still read as plain text. With the same key
+  twice in one object, only the last value would be read and the first
+  would reach the agent unread. Nested more than 100 levels deep, the
+  masking walk would run out of stack.
+* Each value is detected once per call. Before, the gateway detected the
+  arguments, then again to redact them, then again to mask them for the
+  span, and the same for the result. Now the scan fills a scope that
+  redaction and masking read from (`detection_scope(memo, seen=...)`), and
+  a value that is in both the arguments and the result is detected once.
+* Payloads under 8,000 characters are handled on the event loop instead
+  of a worker thread. A hop to a thread and back costs about 60 µs, and a
+  call made up to 8 of them. Before the model is loaded, the call still
+  goes to a thread, so loading it does not stop the event loop.
+* The round 6 rule for role keys stopped at any organization or place
+  label spaCy put on the value. It now stops only when the label covers
+  the whole value (`Samsung Electronics`, `Kuala Lumpur`). A place that is
+  one word of a name (`Austin` in `Austin Mbeki`, `Sofia` in `Sofia Khan`)
+  no longer stops it. Names under person keys: 87.2% to 88.5%; other
+  values under those keys: 9.2% to 9.4% (the round 6 tables include it).
+
+### Numbers
+
+A result made of the rows of this page's benchmark payload, through a
+gateway running in the same process, cache cleared before each call,
+median of three calls, old and new code run back to back:
+
+| JSON result | before | after |
+|---|---:|---:|
+| 10 KB | 0.45 to 0.55 s | 35 to 38 ms |
+| 100 KB | 2.3 to 3.0 s | 0.22 to 0.25 s |
+| 1 MB | `[SECRET]` (31 s with the size limit off) | 2.1 s |
+
+The laptop was running slow in this run; an earlier pair on 100 KB gave
+1.6 to 2.3 s before and 157 to 165 ms after. Names left unmasked in the
+100 KB result, three calls each: 181 to 192 of 735 before; 0, 0 and 10
+after. The 10 are copies of one name, `Sofia Khan`, under `name` next to
+`email`: both words are in the English dictionary (a city and a title), so
+the role-key rule leaves it to spaCy, which misses it in some tables.
+
+A small call (`get_employee` of the example HR server) costs less too. The
+gateway adds 0.69 ms to it instead of 0.97 ms (in process, pinned to one
+core, medians of five runs alternated).
+
+### Same results
+
+The SDK's own results are unchanged except for the round 7 name rule
+change: in the 6,105 results of the round 4 dump it finds `Lukas Sharma` in
+15 more places and loses nothing; with the name rule off the dump is byte
+for byte the same as round 5. The synthetic benchmark scores and both
+outside datasets give the same numbers as round 6. Each change above was
+checked by putting the old code back: 8 of 8 such changes make a test in
+`tests/test_gateway_results.py` or `tests/test_key_names.py` fail.
+
+### What is left
+
+* The SDK still reads a JSON string a tool returns (`return
+  json.dumps(rows)`, common in LangChain tools) as one string. Reading it
+  as JSON would help in the same way.
+* A name under a role key whose words are all English dictionary words
+  (`Sofia Khan`, `Kelly Lloyd`) is left to spaCy. The dictionary has places,
+  titles and some first names in it, and cannot tell them from
+  `Premium Plan`.
+
 ## Regression guard
 
 * The CI job `detection-bench` (GitHub) downloads the two outside
@@ -717,6 +925,14 @@ with processes.
   to change the bound.
 * `tests/test_detect_fast.py` covers each new rule, the ignored types, the
   cache, the per-call scope and offset mapping.
+* `tests/test_key_names.py` covers round 6: which keys count, which values
+  count under them, the spaCy veto, the dictionary, the object around a
+  plain `name`, values the rule must leave alone (compared with the rule
+  off), redaction, and the switch, which is part of the cache key. The
+  lower-case searches, the street pre-check and the scope shortcuts of
+  round 6 are in `tests/test_detect_speed.py`, which compares the rules with
+  and without the shortcuts on every benchmark text. Six of these changes
+  were broken on purpose; each made a test fail.
 * `tests/test_detect_speed.py` covers the round 4 shortcuts: it fails when a
   rule marked as needing a digit, `@` or `:` finds something without one,
   when a key-based rule marked as digit-only fires on a value with no

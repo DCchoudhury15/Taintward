@@ -4,6 +4,40 @@
 
 ### Security
 
+- A person's name as a JSON value with no words around it
+  (`{"customer": "Helmar Biyikli"}`, `{"first_name": "Issei"}`,
+  `{"name": "Lukas Sharma", "email": ...}`) was found only about a third of
+  the time, because spaCy finds names by the words around them, so most
+  went out unredacted. The key is now used as the evidence
+  (`taintward/sdk/_names.py`): the whole value under a name key
+  (`first_name`, `surname`, `full_name`, `cardholder_name`, `vorname`,
+  `cognome`, ...), a value shaped like a full name under a key that usually
+  holds a person (`customer`, `owner`, `assignee`, `created_by`, ...) when
+  one of its words is not an English dictionary word and spaCy did not call
+  the whole value an organization or a place ("Austin" in "Austin Mbeki"
+  does not count), and a plain `name` (or `displayName`) when
+  another key of the same object says it is a person. When spaCy found only
+  part of a name ("Chen" in "Priya Chen") the whole value is taken. On
+  outside labeled data names under person keys are found 88% of the time
+  instead of 31%; other values under the same keys are flagged 9% of the
+  time instead of 5%, mostly companies named after people (`Hewlett
+  Packard`); values under other keys do not change.
+  `TAINTWARD_KEY_NAMES=0` or `detect.set_key_names(False)` turns it off.
+  `bench/external/run_key_names.py` measures it. Python SDK and gateway;
+  the TypeScript SDK, which has no spaCy, already found names under name
+  keys.
+
+- The gateway read a tool result's JSON text (what an MCP server sends for
+  a tool that returns a dict) as one long string. Its keys were not used,
+  so in a 100 KB table of customer rows about a quarter of the names
+  reached the agent unmasked, and a result over `TAINTWARD_DETECT_MAX_CHARS`
+  (500,000 characters) was masked whole, so the agent got `[SECRET]`
+  instead of its data. JSON text is now read as JSON: keys count as
+  context, each value is masked on its own, and the text is written back in
+  its own style. Text with the same key twice in one object, or nested more
+  than 100 levels deep, is still read as plain text: parsed, only the last
+  of two equal keys would be read. `tests/test_gateway_results.py`.
+
 - A record in a list that has its own `role` or `type` field
   (`{"role": "manager", "name": "Alice Lee", "id": ...}` in a tool result)
   was read as a protocol part, so its name and id went to the model
@@ -308,6 +342,24 @@
   thread, so one big payload no longer stops the event loop (1 MB: the
   longest stop went from 4 s to about 50 ms). `GuardedCall.prepare` and
   `prepare_async` are the input step on its own.
+
+- The key-based rules for other countries' ids, phone numbers and street
+  addresses take about a third less time: they look for their key words in lower case
+  without case folding on ASCII text (Python folds the case of every
+  character it compares otherwise), skip street matching in a value with no
+  capital letter, and remember what each JSON key means. A wrapped call on
+  1 KB takes about 3.0 ms instead of 3.5 ms; bigger payloads take about the
+  same time as before, because the name rule above costs what this saves.
+  Same results.
+
+- The gateway is about 10 times faster on JSON results (10 KB: about 0.5 s
+  to 36 ms; 100 KB: 2 to 3 s to about 0.2 s; 1 MB: 2.1 s, where before it
+  either masked the result whole or, with the size limit off, took 31 s).
+  Each value is now detected once per call: masking for the agent and for
+  the span reuse what the scan found, where before the gateway detected
+  arguments and results three times each. Payloads under 8,000 characters
+  are handled on the event loop instead of a worker thread: a small call
+  adds about 0.7 ms instead of 1.0 ms.
 
 - `loadtest/sdk_throughput.py --fresh` sends new values on every call, so
   the detection cache does not hide the cost. The SDK and gateway numbers

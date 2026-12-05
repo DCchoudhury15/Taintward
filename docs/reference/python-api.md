@@ -85,6 +85,8 @@ are described in [SDK integrations](../integrations.md) instead of here.
         - ignored_types
         - set_location_alone
         - location_alone
+        - set_key_names
+        - key_names
         - Detection
         - detect_text
         - detect_mapping

@@ -7,6 +7,11 @@
 * A value repeated in one payload goes through the regex rules once (spaCy
   still reads every copy, as its answer depends on the neighbouring values).
 * spaCy's shared ``tok2vec`` step is not run when ``ner`` does not use it.
+* The international recognizers search ASCII text for their key words in
+  lower case without IGNORECASE, and skip street matching in a value with
+  no capital letter.
+* Redaction and masking inside a detection scope use the scope's results
+  without detecting a value again.
 
 If one of these shortcuts starts to drop a hit, a test here fails.
 """
@@ -14,6 +19,7 @@ If one of these shortcuts starts to drop a hit, a test here fails.
 from __future__ import annotations
 
 import json
+import re
 import string
 import sys
 from pathlib import Path
@@ -21,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from taintward.sdk import _regex_need, detect
+from taintward.sdk import recognizers_intl as intl
 from taintward.sdk.recognizers_extra import CONTEXT_DIGIT_ONLY, CONTEXT_RECOGNIZERS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -341,3 +348,126 @@ def test_small_english_model_runs_only_ner():
 
 def test_no_digit_text_has_no_decimal_characters():
     assert not any(ch.isdecimal() for ch in _no_digits(string.printable + "٣５"))
+
+
+# --- cheaper checks in the international recognizers -------------------------
+
+_TWINS = [(intl._ID_WORD, intl._ID_WORD_LOW), (intl._PHONE_WORD, intl._PHONE_WORD_LOW),
+          (intl._AADHAAR_WORD, intl._AADHAAR_WORD_LOW)]
+_CASE_WORDS = ["PASSPORT No", "Tel.", "TELEFON", "UID", "Aadhaar", "Driver's Licence", "MOBILE:",
+               "phonetic", "ID Card", "Social Security", "Handy", "Personnummer", "telephone"]
+
+
+def _same_answer(rx, twin, text):
+    low = text.lower()
+    assert (rx.search(text) is None) == (twin.search(low) is None), (rx.pattern[:30], text)
+    for a in range(0, len(text), 5):
+        b = min(len(text), a + 40)
+        assert (rx.search(text, a, b) is None) == (twin.search(low, a, b) is None), (text, a, b)
+
+
+def test_lower_case_twins_match_where_the_originals_do():
+    texts = [t for t in _texts() if t.isascii()] + _CASE_WORDS
+    assert len(texts) > 100
+    for rx, twin in _TWINS:
+        for text in texts:
+            _same_answer(rx, twin, text)
+
+
+def test_lower_case_twins_fuzz():
+    hypothesis = pytest.importorskip("hypothesis")
+    st = pytest.importorskip("hypothesis.strategies")
+    alphabet = st.characters(min_codepoint=32, max_codepoint=126)
+    words = st.sampled_from(_CASE_WORDS + ["uid", "tel", "id", "no", "-", "_", " ", "0151"])
+    text = st.lists(st.one_of(st.text(alphabet, max_size=8), words), max_size=10).map("".join)
+
+    @hypothesis.settings(max_examples=400, deadline=None)
+    @hypothesis.given(text=text)
+    def run(text):
+        for rx, twin in _TWINS:
+            _same_answer(rx, twin, text)
+
+    run()
+
+
+def test_lower_twin_refuses_patterns_it_cannot_copy():
+    with pytest.raises(ValueError):
+        intl._lower_twin(re.compile(r"(?i)Phone"))  # an upper-case letter
+    with pytest.raises(ValueError):
+        intl._lower_twin(re.compile(r"phone"))  # not IGNORECASE
+
+
+def test_every_street_match_has_a_capital_letter():
+    found = 0
+    streets = ["Musterstraße 12", "12 rue de la Paix", "Via Roma 10", "7 Hauensteinstrasse",
+               "Kerkstraat 12a", "Calle Mayor 5", "Towner Avenue 15", "Storgatan 5, 114 55 Stockholm"]
+    for text in _texts() + streets:
+        for m in intl._STREET_RX.finditer(text):
+            found += 1
+            assert intl._STREET_CAP.search(m.group(0)), text
+    assert found > 5
+
+
+def test_international_recognizers_give_the_same_result_without_the_shortcuts(monkeypatch):
+    fns = [intl.national_id, intl.keyed_id, intl.intl_phone, intl.intl_street_address]
+    texts = _texts() + ["Tel. 030 1234567", "UID 234567890124", "Passnummer: C01X00T47",
+                        "Aadhaar 234567890124", "TEL: 0151 2345678", "uid: 2345 6789 0124",
+                        "Ölweg 5", "Ängsgatan 3", "ölweg 5 und Ängsgatan 3"]
+    fast = {(fn.__name__, t, k): fn(t, k) for fn in fns for t in texts for k in _KEYS}
+    assert sum(1 for v in fast.values() if v) > 20  # the texts do have hits
+    monkeypatch.setattr(intl, "_ascii_lower", lambda text: None)  # always the IGNORECASE pattern
+    monkeypatch.setattr(intl, "_STREET_CAP", re.compile(""))  # never skips a value
+    for memo in (intl._key_id_memo, intl._phone_key_memo, intl._aadhaar_key_memo):
+        memo.clear()
+    slow = {(fn.__name__, t, k): fn(t, k) for fn in fns for t in texts for k in _KEYS}
+    assert fast == slow
+
+
+def test_key_memos_give_fresh_lists():
+    words = intl._key_id_words("passport_number")
+    assert words
+    words.append("changed")
+    assert "changed" not in intl._key_id_words("passport_number")
+
+
+# --- redaction and masking reuse the scope's results ---------------------------
+
+def test_redaction_uses_the_scope_without_detecting_again(monkeypatch):
+    from taintward.sdk import redact
+
+    payload = {"email": "maria.garcia@example.com", "note": "hello", "n": [1, "x"]}
+    expected = redact.redact_payload(payload, "external")
+    with detect.detection_scope():
+        detect.detect_leaves(payload)
+
+        def no_second_pass(*a, **k):
+            raise AssertionError("detected again inside the scope")
+
+        monkeypatch.setattr(detect, "detect_text", no_second_pass)
+        monkeypatch.setattr(detect, "_analyze", no_second_pass)
+        assert redact.redact_payload(payload, "external") == expected
+    assert expected["email"] != payload["email"] and expected["note"] == "hello"
+
+
+def test_masking_uses_the_scope_without_detecting_again(monkeypatch):
+    payload = {"email": "maria.garcia@example.com", "note": "hello"}
+    expected = detect.mask_value(payload)
+    with detect.detection_scope():
+        detect.detect_leaves(payload)
+
+        def no_second_pass(*a, **k):
+            raise AssertionError("detected again inside the scope")
+
+        monkeypatch.setattr(detect, "_analyze", no_second_pass)
+        assert detect.mask_value(payload) == expected
+    assert expected == {"email": "[PII]", "note": "hello"}
+
+
+def test_finish_and_dedupe_shortcuts():
+    seg = detect._Segment("hello", "")
+    assert detect._finish(seg, 0.5) == []
+    one = [("US_SSN", 0, 9, 0.85, ())]
+    assert detect._dedupe(one) == one
+    # two hits of one type: the one inside the other with a lower score goes
+    two = [("PERSON", 0, 4, 0.5, ()), ("PERSON", 0, 10, 0.85, ())]
+    assert detect._dedupe(two) == [("PERSON", 0, 10, 0.85, ())]

@@ -28,6 +28,7 @@ first seen, or differs from its pin in ``tool_pins``, is reported and with
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -63,11 +64,19 @@ from taintward.gateway.session_store import (
     make_session_store,
     new_session_id,
 )
+from taintward.sdk import _walk
 from taintward.sdk import detect as _detect
 from taintward.sdk import instrumentation as _instr
 from taintward.sdk import taint as tnt
 from taintward.sdk.destinations import DEST_INTERNAL, DEST_LLM
-from taintward.sdk.detect import detect_mapping, detect_text, mask_value, taint_for
+from taintward.sdk.detect import (
+    detect_leaves,
+    detect_mapping,
+    detect_text,
+    detection_scope,
+    mask_value,
+    taint_for,
+)
 from taintward.sdk.instrumentation import ATTR_ARGS_REDACTED as SDK_ATTR_ARGS_REDACTED
 from taintward.sdk.instrumentation import (
     ATTR_DEST,
@@ -139,34 +148,191 @@ def _classes_str(label: tnt.TaintLabel) -> str:
     return ",".join(sorted(c.value for c in label.classes))
 
 
+class _DuplicateKey(ValueError):
+    pass
+
+
+def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise _DuplicateKey
+    return obj
+
+
+# JSON text nested deeper than this stays text: the redaction walk recurses
+# once or twice per level and would run out of stack near 1,000 levels.
+_MAX_JSON_DEPTH = 100
+
+
+def _shallow(value: Any) -> bool:
+    """True when ``value`` is nested at most _MAX_JSON_DEPTH levels deep."""
+    stack = [(value, 1)]
+    while stack:
+        v, depth = stack.pop()
+        if depth > _MAX_JSON_DEPTH:
+            return False
+        children = v.values() if type(v) is dict else v
+        stack.extend((c, depth + 1) for c in children if type(c) is dict or type(c) is list)
+    return True
+
+
+def _json_text(text: str) -> Any:
+    """The object a text block holds when it is a JSON object or array (most
+    MCP servers send a dict result as JSON text), else None. Detected as
+    JSON, its keys count as context (``{"ssn": ...}``, ``{"customer": ...}``)
+    and only the values are read: about 10 times faster than reading the
+    whole text, finds more, and a big result is no longer one value over
+    TAINTWARD_DETECT_MAX_CHARS that gets masked whole.
+
+    Text with a key twice in one object stays text: parsed, only the last
+    value would be read, and the earlier one would reach the agent unread.
+    So does text nested deeper than _MAX_JSON_DEPTH."""
+    s = text.lstrip()
+    if not s or s[0] not in "{[":
+        return None
+    try:
+        value = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(value, (dict, list)) or not _shallow(value):
+        return None
+    return value
+
+
+def _dumps_like(value: Any, text: str) -> str:
+    """``value`` as JSON written the way ``text`` was: indented or on one
+    line, with or without spaces after separators, ASCII escapes or not."""
+    ascii_only = text.isascii()
+    if "\n" in text.strip():
+        indent = 2
+        for line in text.splitlines()[1:]:
+            stripped = line.lstrip(" ")
+            if stripped and len(stripped) < len(line):
+                indent = len(line) - len(stripped)
+                break
+        return json.dumps(value, indent=indent, ensure_ascii=ascii_only)
+    compact = '":' in text and '": ' not in text
+    return json.dumps(value, ensure_ascii=ascii_only,
+                      separators=(",", ":") if compact else (", ", ": "))
+
+
+def _redact_text(text: str, destination: str) -> str:
+    """Redact a text block. JSON text is redacted as JSON and written back
+    in its own style; text with nothing to redact is returned unchanged."""
+    value = _json_text(text)
+    if value is None:
+        return redact_payload(text, destination)
+    redacted = redact_payload(value, destination)
+    return text if redacted == value else _dumps_like(redacted, text)
+
+
+def _mask_text(text: str) -> str:
+    """Mask a text block for the span, the same way as :func:`_redact_text`."""
+    value = _json_text(text)
+    if value is None:
+        return cast(str, mask_value(text))
+    masked = mask_value(value)
+    return text if masked == value else _dumps_like(masked, text)
+
+
 def _result_payload(result: types.CallToolResult) -> list[Any]:
-    """The scannable values of a tool result: text blocks, embedded text
-    resources and structured content."""
+    """The scannable values of a tool result: text blocks (parsed when they
+    are JSON), embedded text resources and structured content."""
     out: list[Any] = []
     for block in result.content:
         if isinstance(block, types.TextContent):
-            out.append(block.text)
+            text = block.text
         elif isinstance(block, types.EmbeddedResource) and isinstance(
             block.resource, types.TextResourceContents
         ):
-            out.append(block.resource.text)
+            text = block.resource.text
+        else:
+            continue
+        value = _json_text(text)
+        out.append(text if value is None else value)
     if result.structured_content is not None:
         out.append(result.structured_content)
     return out
 
 
+def _stored_result(result: types.CallToolResult) -> list[Any]:
+    """The result as the span stores it: each text block masked (still a
+    string, JSON text written back in its own style), then the structured
+    content masked."""
+    out: list[Any] = []
+    for block in result.content:
+        if isinstance(block, types.TextContent):
+            out.append(_mask_text(block.text))
+        elif isinstance(block, types.EmbeddedResource) and isinstance(
+            block.resource, types.TextResourceContents
+        ):
+            out.append(_mask_text(block.resource.text))
+    if result.structured_content is not None:
+        out.append(mask_value(result.structured_content))
+    return out
+
+
+# A payload of at least this many characters is handled in a worker thread
+# (about 10 ms of work), so the event loop keeps serving other sessions.
+# Below it, detection takes less time than the hop to a thread and back
+# (about 60 us, and a call made up to 8 of them), so it runs inline.
+_INLINE_CHARS = 8_000
+
+
+async def _run(payload: Any, fn: Any, *args: Any) -> Any:
+    """``fn(*args)``: inline when ``payload`` is small and the detector is
+    loaded, else in a worker thread. Before the model is loaded the first
+    call would load it (about 2 s), so that one always goes to a thread."""
+    if _detect._engine is not None and not _walk.at_least(payload, _INLINE_CHARS):
+        return fn(*args)
+    return await anyio.to_thread.run_sync(functools.partial(fn, *args))
+
+
+def _scan(payload: Any, memo: dict) -> tuple[list[Any], dict]:
+    """Detect ``payload`` once. Returns the detections and the scope
+    holding them: redaction and masking later in the call reuse it
+    (``detection_scope(memo, seen=scope)``) instead of detecting again."""
+    with detection_scope(memo) as scope:
+        return detect_mapping(payload), scope
+
+
+def _prepare_args(arguments: dict, scanned: dict, passthrough: dict, destination: str,
+                  redact: bool, memo: dict, seen: dict) -> tuple[dict, dict]:
+    """The arguments to forward and the arguments to store on the span."""
+    with detection_scope(memo, seen):
+        stored_passthrough: dict = {}
+        if passthrough:
+            detect_leaves(passthrough)  # keys count as context, as outside a scope
+            stored_passthrough = cast(dict, mask_value(passthrough))
+        if not redact:
+            # Never store raw values on the span: mask them for the span only.
+            return arguments, {**cast(dict, mask_value(scanned)), **stored_passthrough}
+        redacted = cast(dict, redact_payload(scanned, destination))
+        return {**redacted, **passthrough}, {**redacted, **stored_passthrough}
+
+
+def _finish_result(result: types.CallToolResult, redact: bool, memo: dict,
+                   seen: dict) -> tuple[types.CallToolResult, list[Any]]:
+    """The result for the agent (redacted for the llm sink when ``redact``)
+    and the masked copy for the span."""
+    with detection_scope(memo, seen):
+        if redact:
+            result = _redact_result(result, DEST_LLM)
+        return result, _stored_result(result)
+
+
 def _redact_result(result: types.CallToolResult, destination: str) -> types.CallToolResult:
     """Redact sensitive values in a result for ``destination`` (sync, run in
-    a worker thread)."""
+    a worker thread for a big result)."""
     content = []
     for block in result.content:
         if isinstance(block, types.TextContent):
-            block = block.model_copy(update={"text": redact_payload(block.text, destination)})
+            block = block.model_copy(update={"text": _redact_text(block.text, destination)})
         elif isinstance(block, types.EmbeddedResource) and isinstance(
             block.resource, types.TextResourceContents
         ):
             res = block.resource.model_copy(
-                update={"text": redact_payload(block.resource.text, destination)}
+                update={"text": _redact_text(block.resource.text, destination)}
             )
             block = block.model_copy(update={"resource": res})
         content.append(block)
@@ -363,7 +529,7 @@ class GatewaySession:
 
         policy: ToolPolicy = gw.config.policy_for(name, route.upstream)
         if (_instr.FAIL_CLOSED and policy.destination != DEST_INTERNAL
-                and await anyio.to_thread.run_sync(_detect.is_degraded)):
+                and await _run(None, _detect.is_degraded)):
             raise MCPError(
                 BLOCKED_ERROR_CODE,
                 f"Taintward refused tools/call {name}: sensitive-data detection is "
@@ -377,13 +543,17 @@ class GatewaySession:
         scanned = {k: v for k, v in arguments.items() if k not in policy.passthrough_args}
 
         # Field-level taint on the arguments, merged with the session taint.
-        in_dets = await anyio.to_thread.run_sync(detect_mapping, scanned)
+        # Each value is detected once per call: the scopes below hand what
+        # was found to redaction and masking, and the memo carries it from
+        # the arguments to the result (a tool that echoes its input).
+        memo: dict = {}
+        in_dets, in_scope = await _run(scanned, _scan, scanned, memo)
         args_label = taint_for(in_dets)
         # Detection can break during this very call (it then finds nothing,
         # so the arguments would go out unredacted): with fail closed on,
         # check again now that it has run.
         if (_instr.FAIL_CLOSED and policy.destination != DEST_INTERNAL
-                and await anyio.to_thread.run_sync(_detect.is_degraded)):
+                and await _run(None, _detect.is_degraded)):
             raise MCPError(
                 BLOCKED_ERROR_CODE,
                 f"Taintward refused tools/call {name}: sensitive-data detection failed "
@@ -406,20 +576,9 @@ class GatewaySession:
         blocked = policy.mode == MODE_BLOCK and pre.is_violation
 
         # Passthrough values are forwarded as is but still masked on the span.
-        # mask_value returns a dict for a dict.
-        stored_passthrough = (cast(dict, await anyio.to_thread.run_sync(mask_value, passthrough))
-                              if passthrough else {})
-        if policy.mode == MODE_AUDIT or blocked:
-            forwarded = arguments
-            # Never store raw values on the span: mask them for the span only.
-            stored_args = {**cast(dict, await anyio.to_thread.run_sync(mask_value, scanned)),
-                           **stored_passthrough}
-        else:
-            redacted = await anyio.to_thread.run_sync(
-                redact_payload, scanned, policy.destination
-            )
-            forwarded = {**redacted, **passthrough}
-            stored_args = {**redacted, **stored_passthrough}
+        forwarded, stored_args = await _run(
+            arguments, _prepare_args, arguments, scanned, passthrough, policy.destination,
+            not (policy.mode == MODE_AUDIT or blocked), memo, in_scope)
         args_redacted = forwarded != arguments
         # The stored arguments are redacted for the destination (reversible
         # tokens for internal), so the collector must keep them as they are.
@@ -475,7 +634,7 @@ class GatewaySession:
                     raise
 
                 payload = _result_payload(result)
-                out_dets = await anyio.to_thread.run_sync(detect_mapping, payload)
+                out_dets, out_scope = await _run(payload, _scan, payload, memo)
                 out_label = taint_for(
                     out_dets,
                     source_span_id=format(span.get_span_context().span_id, "016x"),
@@ -494,16 +653,14 @@ class GatewaySession:
                 ))
                 self._record_decision(span, final, policy, blocked=False)
 
-                result_redacted = False
-                if policy.redact_results and policy.mode != MODE_AUDIT and out_label.is_tainted:
-                    # Results go back into the agent's model context: an llm sink.
-                    new = await anyio.to_thread.run_sync(_redact_result, result, DEST_LLM)
-                    result_redacted = new != result
-                    result = new
+                # Results go back into the agent's model context: an llm sink.
+                redact = (policy.redact_results and policy.mode != MODE_AUDIT
+                          and out_label.is_tainted)
+                new, stored_result = await _run(payload, _finish_result, result, redact,
+                                                memo, out_scope)
+                result_redacted = new != result
+                result = new
                 span.set_attribute(ATTR_RESULT_REDACTED, result_redacted)
-                stored_result = await anyio.to_thread.run_sync(
-                    mask_value, _result_payload(result)
-                )
                 span.set_attribute(ATTR_TOOL_RESULT, _jsonable(stored_result))
                 if result.is_error:
                     span.set_attribute(ATTR_TOOL_ERROR, True)

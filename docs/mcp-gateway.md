@@ -50,7 +50,10 @@ The gateway can serve its clients in two ways:
 6. **Scan the result.** A sensitive result taints the session. With
    `redact_results: true` (the default), sensitive values in the result are
    masked before the agent sees them, because the result goes into the
-   model's context.
+   model's context. A text block that holds a JSON object or array (what an
+   MCP server sends for a tool that returns a dict) is read as JSON: the
+   keys count as context (`"ssn"`, `"full_name"`), each value is masked on
+   its own, and the text is written back in the same style.
 7. **Write one span** per call, named `taintward.gateway <tool>`.
 
 </div>
@@ -402,6 +405,13 @@ updated. If an `opa` binary is on the PATH, another test also runs
 - Only text content, embedded text resources and structured content in
   results are scanned. Images, audio and binary resources pass through
   unchanged.
+- JSON text with the same key twice in one object, or nested more than
+  100 levels deep, is scanned as plain text instead. Read as JSON, only the
+  last of two equal keys would be scanned.
+- Each value is detected once per call: masking for the agent and for the
+  span reuse what the scan found. Payloads under 8,000 characters are
+  handled on the event loop (less work than a hop to a thread and back),
+  bigger ones in a worker thread.
 - Only tools are proxied. Resources, prompts, sampling and elicitation from
   the upstream are not forwarded yet.
 - Reversible tokens for `internal` tools use the SDK redactor (FF1 plus the

@@ -28,6 +28,7 @@ nothing.
 from __future__ import annotations
 
 import re
+import sys
 
 # ---------------------------------------------------------------------------
 # Check digits
@@ -166,6 +167,20 @@ _PAN = re.compile(r"(?<![\w-])[A-Z]{3}[PCHFATBLJG][A-Z]\d{4}[A-Z](?![\w-])")
 _AADHAAR_WORD = re.compile(r"(?i)aadhaa?r|\buid\b|आधार")
 
 _DIGIT_HINT = re.compile(r"\d{2}")
+_aadhaar_key_memo: dict[str, bool] = {}
+
+
+def _aadhaar_key(key_words: str) -> bool:
+    """Is the JSON key an Aadhaar word?"""
+    if not key_words:
+        return False
+    hit = _aadhaar_key_memo.get(key_words)
+    if hit is None:
+        hit = _AADHAAR_WORD.search(key_words) is not None
+        if len(_aadhaar_key_memo) > 4096:
+            _aadhaar_key_memo.clear()
+        _aadhaar_key_memo[key_words] = hit
+    return hit
 
 
 def national_id(text: str, key_words: str) -> list[tuple]:
@@ -175,11 +190,13 @@ def national_id(text: str, key_words: str) -> list[tuple]:
     for m in _AADHAAR.finditer(text):
         if aadhaar_ok(re.sub(r"\D", "", m.group(0))):
             out.append(("IN_AADHAAR", m.start(), m.end(), 0.6))
-    if _AADHAAR_WORD.search(key_words or "") or _AADHAAR_WORD.search(text):
+    key_hit = _aadhaar_key(key_words)
+    low = None if key_hit else _ascii_lower(text)
+    if key_hit or _has(_AADHAAR_WORD, _AADHAAR_WORD_LOW, text, low):
         for m in _AADHAAR_PLAIN.finditer(text):
             if aadhaar_ok(m.group(0)) and (
-                    _AADHAAR_WORD.search(key_words or "")
-                    or _AADHAAR_WORD.search(text, max(0, m.start() - 48), m.start())):
+                    key_hit or _has(_AADHAAR_WORD, _AADHAAR_WORD_LOW, text, low,
+                                    max(0, m.start() - 48), m.start())):
                 out.append(("IN_AADHAAR", m.start(), m.end(), 0.6))
     for m in _CF.finditer(text):
         if codice_fiscale_ok(_cf_digits(m.group(0))) or codice_fiscale_ok(m.group(0)):
@@ -260,17 +277,55 @@ def _id_words(text: str, start: int) -> list[str]:
             + [m.group(0) for m in _ID_ACRONYM.finditer(text, lo, start)])
 
 
+def _lower_twin(rx: re.Pattern) -> re.Pattern:
+    """``rx`` (an IGNORECASE pattern written in lower case) without
+    IGNORECASE, for lower-cased ASCII text. On ASCII text the two find
+    matches at the same places, and the twin is 5 to 7 times faster: Python
+    folds the case of every character it compares under IGNORECASE."""
+    src = rx.pattern
+    if not src.startswith("(?i)") or any(c.isupper() for c in src):
+        raise ValueError("needs an IGNORECASE pattern written in lower case")
+    return re.compile(src[4:], rx.flags & ~re.IGNORECASE)
+
+
+def _has(rx: re.Pattern, twin: re.Pattern, text: str, low: str | None,
+         pos: int = 0, endpos: int = sys.maxsize) -> bool:
+    """Does ``rx`` match in text[pos:endpos]? ``low`` is ``text.lower()``
+    when the text is ASCII (same length, so the same positions), else None."""
+    if low is not None:
+        return twin.search(low, pos, endpos) is not None
+    return rx.search(text, pos, endpos) is not None
+
+
+def _ascii_lower(text: str) -> str | None:
+    return text.lower() if text.isascii() else None
+
+
+_ID_WORD_LOW = _lower_twin(_ID_WORD)
+_AADHAAR_WORD_LOW = _lower_twin(_AADHAAR_WORD)
+
+
 def _key_id_words(key_words: str) -> list[str]:
     if not key_words:
         return []
-    return ([m.group(0) for m in _ID_WORD.finditer(key_words.replace("_", " "))]
-            + [m.group(0) for m in _ID_ACRONYM.finditer(key_words.upper())])
+    hit = _key_id_memo.get(key_words)
+    if hit is None:  # every row of a table has the same keys
+        hit = ([m.group(0) for m in _ID_WORD.finditer(key_words.replace("_", " "))]
+               + [m.group(0) for m in _ID_ACRONYM.finditer(key_words.upper())])
+        if len(_key_id_memo) > 4096:
+            _key_id_memo.clear()
+        _key_id_memo[key_words] = hit
+    return list(hit)
+
+
+_key_id_memo: dict[str, list[str]] = {}
 
 
 def keyed_id(text: str, key_words: str) -> list[tuple]:
     """An id-shaped value right after an id word, or under an id key."""
     key_words_found = _key_id_words(key_words)
-    if not key_words_found and not (_ID_WORD.search(text) or _ID_ACRONYM.search(text)):
+    if not key_words_found and not (_has(_ID_WORD, _ID_WORD_LOW, text, _ascii_lower(text))
+                                    or _ID_ACRONYM.search(text)):
         return []
     out = []
     for m in _ID_VALUE.finditer(text):
@@ -300,6 +355,23 @@ _PHONE_WORD = re.compile(
     r"|telefon|rufnummer|handy|mobil|anrufen|rufen|téléphone|tél\b|tél\.|portable|appeler"
     r"|contacter|teléfono|telefono|móvil|celular|llamar|contactar|cellulare|chiamare|chiamaci"
     r"|contattare|contattaci|telefoon|mobiel|gsm|bellen|mobilnummer|mobiltelefon|ringa|ring\b)")
+_PHONE_WORD_LOW = _lower_twin(_PHONE_WORD)
+_phone_key_memo: dict[str, bool] = {}
+
+
+def _phone_key(key_words: str) -> bool:
+    """Is the JSON key a phone word ("phone", "mobil", "tel")?"""
+    if not key_words:
+        return False
+    hit = _phone_key_memo.get(key_words)
+    if hit is None:
+        hit = _PHONE_WORD.search(key_words) is not None
+        if len(_phone_key_memo) > 4096:
+            _phone_key_memo.clear()
+        _phone_key_memo[key_words] = hit
+    return hit
+
+
 # A local number: starts with 0, or is written in groups ("(797) 230 2377").
 _LOCAL_PHONE = re.compile(
     r"(?<![\w+.,/-])(?:\(?0\d{1,4}\)?(?:[ .\-/]?\d{2,6}){1,5}"
@@ -333,13 +405,15 @@ def intl_phone(text: str, key_words: str) -> list[tuple]:
             digits = re.sub(r"\D", "", m.group(0))
             if 9 <= len(digits) <= 15 or (len(digits) == 8 and _phone_possible(m.group(0))):
                 out.append(("PHONE_NUMBER", m.start(), m.end(), 0.6))
-    key_hit = bool(key_words) and bool(_PHONE_WORD.search(key_words))
-    if key_hit or _PHONE_WORD.search(text):
+    key_hit = _phone_key(key_words)
+    low = None if key_hit else _ascii_lower(text)
+    if key_hit or _has(_PHONE_WORD, _PHONE_WORD_LOW, text, low):
         for m in _LOCAL_PHONE.finditer(text):
             digits = re.sub(r"\D", "", m.group(0))
             if not 8 <= len(digits) <= 13 or _STARTS_DATE.match(m.group(0).lstrip("(")):
                 continue
-            if key_hit or _PHONE_WORD.search(text, max(0, m.start() - _PHONE_WINDOW), m.start()):
+            if key_hit or _has(_PHONE_WORD, _PHONE_WORD_LOW, text, low,
+                               max(0, m.start() - _PHONE_WINDOW), m.start()):
                 out.append(("PHONE_NUMBER", m.start(), m.end(), 0.6))
     return out
 
@@ -384,6 +458,9 @@ _UNIT = re.compile(r"(?:,[ \t]*|[ \t]+)(?i:apt\.?|apartment|appartamento|apparte
                    r"|wohnung|whg\.?|piso|planta|flat|unit|suite|ste\.?|lgh|interno|int\.)"
                    r"[ \t]*#?\w{1,6}")
 _STREET_RX = re.compile(r"(?<![\w])(?:" + "|".join(_STREET_FORMS) + r")(?![\w])")
+# Every street form has a capitalized word (_CAP), so a value without one of
+# these letters cannot match. Much cheaper to check than _STREET_RX itself.
+_STREET_CAP = re.compile(r"[A-ZÀ-ÖØ-Þ]")
 # Postal code and city after the street: ", 10115 Berlin", "\n75001 Paris",
 # "1012 AB Amsterdam", "114 55 Stockholm", "D-10115 Berlin".
 _POST_CITY = re.compile(
@@ -393,7 +470,7 @@ _STREET_HINT = re.compile(r"\d")
 
 
 def intl_street_address(text: str, key_words: str) -> list[tuple]:
-    if not _STREET_HINT.search(text):
+    if not _STREET_HINT.search(text) or not _STREET_CAP.search(text):
         return []
     out = []
     for m in _STREET_RX.finditer(text):
@@ -463,6 +540,7 @@ INTL_DIGIT_ONLY = frozenset({national_id, keyed_id, intl_phone, intl_street_addr
 
 # Keys that make one of these recognizers fire on a value.
 INTL_KEY_PATTERNS = (_ID_WORD, _PHONE_WORD)
+
 
 # Entity types added here; all are PII.
 INTL_TYPES = frozenset({"IN_AADHAAR", "IN_PAN", "IT_FISCAL_CODE", "ES_NIF", "ES_NIE", "FR_NIR",

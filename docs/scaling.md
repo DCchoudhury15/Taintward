@@ -179,7 +179,10 @@ throughput up to a point. More processes add less here than they would on
 a server, because the load generator (one Python process), the gateways and
 their upstream servers all shared one laptop. With pods on their own cores,
 plan for about 150 calls/s per replica for small results; large results
-cost about 1.5 s of CPU per MB, as in the SDK. Details:
+cost about 1.5 to 2 s of CPU per MB, as in the SDK. A JSON result is read
+value by value since [round 7](benchmark.md#round-7-tool-results-through-the-gateway);
+before, it was read as one string, about 10 times slower, and a result over
+500,000 characters was masked whole. Details:
 [loadtest/results/gateway-current.md](../loadtest/results/gateway-current.md).
 The old numbers on this page (October 2026) were 20 to 28 calls/s per
 process.

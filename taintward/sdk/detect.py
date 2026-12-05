@@ -50,10 +50,11 @@ import re
 import threading
 import unicodedata
 from collections import OrderedDict
-from typing import Callable, Iterable, Iterator, Mapping
+from collections.abc import Mapping  # not typing.Mapping: isinstance on that is slow
+from typing import Callable, Iterable, Iterator
 
 from taintward.core.doe import Sensitivity
-from taintward.sdk import _lang, _walk
+from taintward.sdk import _lang, _names, _walk
 from taintward.sdk._regex_need import recognizer_need as _recognizer_need
 from taintward.sdk._regex_need import tester as _need_tester
 from taintward.sdk.envflags import env_flag
@@ -164,6 +165,28 @@ def set_location_alone(on: bool) -> None:
 def location_alone() -> bool:
     """Does a lone place name count as PII?"""
     return _location_alone
+
+
+# A person's name found by its JSON key: {"first_name": "Helmar"},
+# {"customer": "Helmar Biyikli"} (see taintward/sdk/_names.py). On by
+# default. Under a key such as "customer" it also takes a company named after
+# people ("Hewlett Packard") for a person; TAINTWARD_KEY_NAMES=0 or
+# set_key_names(False) leaves names to spaCy alone, as in 0.3.
+_key_names = env_flag("TAINTWARD_KEY_NAMES", True)
+
+
+def set_key_names(on: bool) -> None:
+    """Find a person's name by its JSON key (``True``, the default) or leave
+    names to spaCy alone (``False``). Clears the detection cache."""
+    global _key_names
+    _key_names = bool(on)
+    _key_memo.clear()  # which keys matter depends on it
+    clear_cache()
+
+
+def key_names() -> bool:
+    """Are names found by their JSON key?"""
+    return _key_names
 
 
 def fingerprint(value: str) -> str:
@@ -346,6 +369,11 @@ _SPACY_TO_PRESIDIO = {
     "ORG": "ORGANIZATION", "DATE": "DATE_TIME", "TIME": "DATE_TIME", "NORP": "NRP",
 }
 _NER_SCORE = 0.85
+
+# spaCy labels that say a value is not a person (the English model's, then
+# the multilingual one's MISC). See _keyed_name.
+_NOT_PERSON_LABELS = frozenset({"ORG", "GPE", "LOC", "FAC", "PRODUCT", "EVENT", "WORK_OF_ART",
+                                "LAW", "NORP", "LANGUAGE", "MISC"})
 
 # Long text is fed to spaCy in windows of this many characters, overlapping
 # so an entity on a window edge is still seen whole by one of them.
@@ -537,7 +565,7 @@ def _name_filter(seg: "_Segment", a: int, b: int) -> tuple[int, int] | None:
 class _Segment:
     """One string value being analyzed, with its JSON key (may be "")."""
 
-    __slots__ = ("text", "key", "norm", "pmap", "results", "lower_words", "failed")
+    __slots__ = ("text", "key", "norm", "pmap", "results", "lower_words", "failed", "ner_other")
 
     def __init__(self, text: str, key: str):
         self.text = text
@@ -548,6 +576,9 @@ class _Segment:
         # A recognizer raised on this value, so its result is not complete:
         # the value is masked whole (see _unscanned).
         self.failed = False
+        # spaCy called (part of) this value an organization, a place or a
+        # thing. Only kept for values with a key (see _keyed_name).
+        self.ner_other = False
 
     # The same small interface as _Piece, so run_patterns can take either.
     off = 0
@@ -566,6 +597,7 @@ class _Segment:
         c.results = list(self.results)
         c.lower_words = self.lower_words
         c.failed = self.failed
+        c.ner_other = self.ner_other
         return c
 
 
@@ -823,7 +855,19 @@ class _Engine:
             packs.append((cur_starts, cur_refs, _NER_SEP.join(cur_parts)))
         docs = _run_spacy(nlp, disable, [p[2] for p in packs])
         for (starts, refs, packed), doc in zip(packs, docs):
+            keyed = any(seg.key for seg, _ in refs)
             for ent in doc.ents:
+                if keyed and ent.label_ in _NOT_PERSON_LABELS:
+                    # An organization or place that is the whole value ("Acme
+                    # Corp", "San Sebastián"); a place that is one word of it
+                    # ("Sofia" in "Sofia Khan") says nothing about the rest.
+                    j = bisect.bisect_right(starts, ent.start_char) - 1
+                    seg, off = refs[j]
+                    if seg.key:
+                        base = off - starts[j]
+                        a0, b0 = _names.span(seg.norm)
+                        if base + ent.start_char <= a0 and base + ent.end_char >= b0:
+                            seg.ner_other = True
                 if ent.label_ not in wanted:
                     continue
                 i = bisect.bisect_right(starts, ent.start_char) - 1
@@ -932,12 +976,15 @@ def _context_hit(seg: _Segment, start: int, ctx: tuple) -> bool:
 def _dedupe(results: list[tuple]) -> list[tuple]:
     """Drop a hit that sits inside another hit of the same type with an equal
     or higher score (what Presidio's remove_duplicates does), in n log n."""
+    if len(results) < 2:
+        return results
     by_type: dict[str, list[tuple]] = {}
     for r in results:
         by_type.setdefault(r[0], []).append(r)
     out: list[tuple] = []
     for items in by_type.values():
-        items.sort(key=lambda r: (r[1], -r[2], -r[3]))
+        if len(items) > 1:
+            items.sort(key=lambda r: (r[1], -r[2], -r[3]))
         best_end, best_score = -1, -1.0
         last = None
         for r in items:
@@ -954,6 +1001,8 @@ def _dedupe(results: list[tuple]) -> list[tuple]:
 
 def _finish(seg: _Segment, threshold: float) -> list[Detection]:
     """Context boost, threshold, dedupe and map back to original offsets."""
+    if not seg.results:
+        return []  # what the steps below give for a value with no hits
     scored = []
     for etype, a, b, score, ctx in seg.results:
         if etype in _NEEDS_CONTEXT and not (ctx and _context_hit(seg, a, ctx)):
@@ -1206,7 +1255,7 @@ def _cache_put(key: tuple, value: tuple) -> None:
 
 
 @contextlib.contextmanager
-def detection_scope(memo: dict | None = None) -> Iterator[dict]:
+def detection_scope(memo: dict | None = None, seen: dict | None = None) -> Iterator[dict]:
     """Detect each value once for the duration of the block.
 
     ``detect_mapping`` inside the block records what it found for every
@@ -1219,8 +1268,13 @@ def detection_scope(memo: dict | None = None) -> Iterator[dict]:
     ``memo`` is a dict the caller keeps across several blocks (one tool
     call's input and output): a value detected in one block is not detected
     again in the next, however big the payload.
+
+    ``seen`` is the dict an earlier block of the same call yielded: the block
+    goes on from what that one found, so a value found there because of its
+    key (``{"ssn": "536228491"}``) keeps that answer here. The gateway uses
+    it to detect a payload, wait for the session store, and redact it after.
     """
-    scope: dict = {}
+    scope: dict = seen if seen is not None else {}
     token = _SCOPE.set(scope)
     mtoken = _MEMO.set(memo) if memo is not None else None
     try:
@@ -1240,7 +1294,7 @@ def _key_context(key: str) -> str:
     if hit is None:
         words = [w.lower() for w in re.split(r"[^A-Za-z0-9#]+", key) if w] + [key.lower()]
         hit = any(c in w for c in _get_engine().all_context for w in words) or any(
-            rx.search(key) for rx in KEY_PATTERNS)
+            rx.search(key) for rx in KEY_PATTERNS) or (_key_names and bool(_names.key_kind(key)))
         if len(_key_memo) > 4096:
             _key_memo.clear()
         _key_memo[key] = hit
@@ -1250,11 +1304,61 @@ def _key_context(key: str) -> str:
 _key_memo: dict[str, bool] = {}
 
 
+def _keyed_name(seg: _Segment) -> None:
+    """A person's name found by its JSON key (see taintward/sdk/_names.py).
+    Runs after spaCy, so it can use what spaCy said about the value."""
+    kind = _names.key_kind(seg.key)
+    if not kind:
+        return
+    text = seg.norm
+    if kind == _names.NAME:
+        if not _names.name_value(text):
+            return
+    else:
+        words = _names.role_shape(text)
+        if words is None:
+            return
+        # spaCy found a name in it ("John" in "John Smith"): take the whole value.
+        if not any(r[0] == "PERSON" for r in seg.results):
+            if seg.ner_other:
+                return
+            common = _common_words()
+            if not common or not _names.uncommon(words, common):
+                return
+    a, b = _names.span(text)
+    seg.results.append(("PERSON", a, b, _NER_SCORE, ()))
+
+
+# (spaCy model, its English dictionary words), see _common_words.
+_common: tuple[object, frozenset] | None = None
+
+
+def _common_words() -> frozenset:
+    """The English dictionary words of the loaded spaCy model (the WordNet
+    word lists its lemmatizer ships with), built on first use. Empty when
+    the model has none or is not loaded: names under a ROLE key are then
+    left to spaCy alone."""
+    global _common
+    nlp = _engine.nlp if _engine is not None else None
+    if _common is not None and _common[0] is nlp:
+        return _common[1]
+    words: set[str] = set()
+    try:
+        if nlp is not None and "lemmatizer" in nlp.pipe_names:
+            table = nlp.get_pipe("lemmatizer").lookups.get_table("lemma_index")
+            for group in table.values():
+                words.update(w.lower() for w in group)
+    except Exception:  # noqa: BLE001 - another model or spaCy version
+        words = set()
+    _common = (nlp, frozenset(words))
+    return _common[1]
+
+
 def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detection]]:
     """Detect in many (text, key) values at once. Uses the cache."""
     out: list[list[Detection] | None] = [None] * len(items)
     todo: list[tuple[int, _Segment, tuple]] = []
-    noise_tag = (tuple(sorted(_noise_types)), _location_alone)
+    noise_tag = (tuple(sorted(_noise_types)), _location_alone, _key_names)
     limit = max_chars()
     # A payload repeats itself: every row has the same keys, and many rows
     # the same values ("active", a plan name). The regex rules give the same
@@ -1321,6 +1425,8 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
             if seg.failed:
                 out[i] = _unscanned(seg.text)  # not cached: tried again next time
                 continue
+            if seg.key and _key_names:
+                _keyed_name(seg)
             dets = _finish(seg, threshold)
             _cache_put(ck, tuple(dets))
             if memo is not None:
@@ -1392,6 +1498,9 @@ def _leaves(payload: object, key: str, out: list[tuple[str, str]]) -> None:
             if type(k) is str:
                 if k:
                     out.append((k, key))
+                if k in _names.PLAIN_NAME_KEYS and _key_names:  # see _names.mark
+                    _leaves(v, _names.mark(k, payload, key), out)
+                    continue
                 _leaves(v, k, out)
                 continue
             if _is_scannable_key(k):
@@ -1408,6 +1517,9 @@ def _leaves(payload: object, key: str, out: list[tuple[str, str]]) -> None:
                 ks = k if isinstance(k, str) else str(k)
                 if ks:
                     out.append((ks, key))
+            if k in _names.PLAIN_NAME_KEYS and _key_names:
+                _leaves(v, _names.mark(k, payload, key), out)
+                continue
             _leaves(v, str(k), out)
     elif _walk.is_collection(payload):
         for v in payload:
@@ -1519,6 +1631,11 @@ def mask_text(text: str, detections: Iterable[Detection]) -> str:
 
 
 def _mask_str(text: str) -> str:
+    scope = _SCOPE.get()
+    if scope is not None:
+        hit = scope.get(text)
+        if hit is not None and not any(d.is_sensitive for d in hit):
+            return text  # what mask_text gives back when nothing is sensitive
     return mask_text(text, detect_text(text))
 
 
