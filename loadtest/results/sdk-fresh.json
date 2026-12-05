@@ -1,0 +1,97 @@
+{
+  "meta": {
+    "label": "fresh",
+    "python": "3.12.3",
+    "cpus": 12,
+    "seconds_per_point": 10.0,
+    "exporter": "in-memory (dropped)",
+    "fresh": true,
+    "time": "2026-12-05 15:29:51"
+  },
+  "rows": [
+    {
+      "payload": "clean",
+      "mode": "threads",
+      "workers": 1,
+      "calls_per_s": 1922.9
+    },
+    {
+      "payload": "clean",
+      "mode": "threads",
+      "workers": 2,
+      "calls_per_s": 1401.7
+    },
+    {
+      "payload": "clean",
+      "mode": "threads",
+      "workers": 4,
+      "calls_per_s": 971.6
+    },
+    {
+      "payload": "clean",
+      "mode": "threads",
+      "workers": 8,
+      "calls_per_s": 816.2
+    },
+    {
+      "payload": "clean",
+      "mode": "processes",
+      "workers": 2,
+      "calls_per_s": 2690.4
+    },
+    {
+      "payload": "clean",
+      "mode": "processes",
+      "workers": 4,
+      "calls_per_s": 3829.5
+    },
+    {
+      "payload": "clean",
+      "mode": "processes",
+      "workers": 8,
+      "calls_per_s": 5116.8
+    },
+    {
+      "payload": "leak",
+      "mode": "threads",
+      "workers": 1,
+      "calls_per_s": 1184.9
+    },
+    {
+      "payload": "leak",
+      "mode": "threads",
+      "workers": 2,
+      "calls_per_s": 906.2
+    },
+    {
+      "payload": "leak",
+      "mode": "threads",
+      "workers": 4,
+      "calls_per_s": 725.4
+    },
+    {
+      "payload": "leak",
+      "mode": "threads",
+      "workers": 8,
+      "calls_per_s": 620.7
+    },
+    {
+      "payload": "leak",
+      "mode": "processes",
+      "workers": 2,
+      "calls_per_s": 1830.6
+    },
+    {
+      "payload": "leak",
+      "mode": "processes",
+      "workers": 4,
+      "calls_per_s": 2549.9
+    },
+    {
+      "payload": "leak",
+      "mode": "processes",
+      "workers": 8,
+      "calls_per_s": 3359.5
+    }
+  ]
+}

@@ -92,26 +92,69 @@ core. Details: [loadtest/results/collector.md](../loadtest/results/collector.md)
 ### SDK (`loadtest/sdk_throughput.py`)
 
 Wrapped tool calls per second in one agent process (spans go to an
-in memory exporter, so no network time):
+in memory exporter, so no network time). The payloads are small: `clean`
+is three fields with nothing sensitive, `leak` carries a name, an SSN, an
+email and an AWS key.
 
-| payload | 1 thread | 2 threads | 4 threads | 8 threads | 2 processes | 4 processes |
-|---|---:|---:|---:|---:|---:|---:|
-| clean (no sensitive data) | 40 | 35 | 23 | 21 | 38 | 66 |
-| leak (SSN, email, AWS key) | 20 | 18 | 13 | 11 | 25 | 36 |
+Two runs. **Same payload**: the same two payloads on every call, so after
+the first call the detection cache answers. **Fresh**: every call carries
+an SSN, email and note the SDK has never seen (`--fresh`), so detection
+runs every time. Real traffic sits between the two.
 
-Details: [loadtest/results/sdk-current.md](../loadtest/results/sdk-current.md).
+| payload | 1 thread | 2 threads | 4 threads | 8 threads | 2 processes | 4 processes | 8 processes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| clean, same payload | 6,288 | 5,392 | 4,964 | 5,201 | 9,991 | 14,328 | |
+| leak, same payload | 4,508 | 4,403 | 5,138 | 4,858 | 6,924 | 9,925 | |
+| clean, fresh | 1,923 | 1,402 | 972 | 816 | 2,690 | 3,830 | 5,117 |
+| leak, fresh | 1,185 | 906 | 725 | 621 | 1,831 | 2,550 | 3,360 |
 
-Detection (Presidio and spaCy) is about 25 to 50 ms per call and is pure
-Python, so more **threads do not help** (the GIL), and they even slow down a
-little. More **processes** do help.
+Details: [sdk-current.md](../loadtest/results/sdk-current.md) and
+[sdk-fresh.md](../loadtest/results/sdk-fresh.md). The old numbers on this
+page (October 2026, before the fast detection path) were 40 and 20 calls/s
+for one thread.
 
-These SDK and gateway numbers were measured before the fast detection path
-landed (see [benchmark.md](benchmark.md): a 1 KB wrapped call went from
-518 ms to 8.4 ms p50), so they are lower than what 0.2.0 does. Re-run the
-scripts to get numbers for the current code and your hardware:
+**Use processes, not threads.** Detection is Python code, and Python runs
+one thread at a time per process (the GIL). With fresh data, 8 threads do
+about half the work of 1. On this laptop most of that loss comes from the
+operating system moving the busy thread between cores, often onto the
+slower efficiency cores: pinned to one core, 8 threads keep 90% of the
+one-thread rate. Either way, threads never use more than one core.
+Processes do: 8 processes did 2.8 times the work of 1 here, and closer to
+8 times on a server whose cores are all the same.
+
+**Big payloads.** One wrapped call with fresh rows of customer data
+(same machine, back to back with the code before round 4 of the
+[benchmark](benchmark.md#round-5-big-payloads-and-async-agents)):
+
+| payload | before | now |
+|---|---:|---:|
+| 1 KB | 6.1 ms | 3.4 ms |
+| 100 KB | 331 ms | 154 ms |
+| 1 MB | 4.7 s | 1.5 s |
+| 5 MB | 23.5 s | 7.3 s |
+
+That is about 1.5 s per MB, and it grows in a straight line with size.
+spaCy reads big batches on 2 threads (`TAINTWARD_NER_THREADS`), as its
+heavy maths runs outside the GIL. One value over
+`TAINTWARD_DETECT_MAX_CHARS` (500,000 characters) is not scanned but
+masked whole.
+
+**Async agents.** An `async def` tool with a payload over about 8 KB is
+scanned in a worker thread, so the event loop keeps serving other tasks.
+Before, the loop stopped for the whole scan: 4 seconds for a 1 MB payload.
+Now the longest stop is about 50 ms.
+
+**Memory.** One process with the detector loaded uses about 440 MB, most
+of it the two spaCy models; with the multilingual model off
+(`TAINTWARD_NER_MULTILINGUAL_MODEL=off`) about 160 MB. The detection cache
+is bounded (4,096 entries by default) and a call's own memo is dropped when
+the call ends.
+
+To re-run:
 
 ```bash
-.venv/bin/python loadtest/sdk_throughput.py --label after-change
+.venv/bin/python loadtest/sdk_throughput.py --processes 2 4 --label current
+.venv/bin/python loadtest/sdk_throughput.py --fresh --processes 2 4 8 --label fresh
 ```
 
 ### MCP gateway (`loadtest/gateway_throughput.py`)
@@ -122,21 +165,24 @@ AWS key that the gateway masks):
 
 | transport | gateway processes | concurrent clients | clean calls/s | sensitive calls/s |
 |---|---:|---:|---:|---:|
-| stdio | 1 | 1 session | 22 | 28 |
-| HTTP | 1 | 1 | 25 | 26 |
-| HTTP | 1 | 8 | 17 | 21 |
-| HTTP | 2 | 4 | 34 | 39 |
-| HTTP | 4 | 4 | 44 | 44 |
-| HTTP | 4 | 8 | 40 | 40 |
+| stdio | 1 | 1 session | 233 | 232 |
+| stdio | 1 | 4 in flight | 361 | 370 |
+| HTTP | 1 | 1 | 143 | 139 |
+| HTTP | 1 | 8 | 239 | 233 |
+| HTTP | 2 | 8 | 291 | 296 |
+| HTTP | 4 | 8 | 306 | 314 |
 
-One gateway process does about 20 to 28 calls/s, the same over stdio and
-HTTP: the time goes into scanning arguments and results, not the
-transport. More clients on one process do not add throughput. More
-processes (replicas) do, but less than linearly here because the load
-generator (one Python process), the gateways and their upstream servers all
-shared one laptop that was busy with other work. With pods on their own cores, plan for
-about 20 calls/s per replica. Details:
+One gateway process does about 140 to 370 calls/s, and the sensitive tool
+costs about the same as the clean one: for these small results the time
+goes into the MCP round trips, not the scanning. More clients add
+throughput up to a point. More processes add less here than they would on
+a server, because the load generator (one Python process), the gateways and
+their upstream servers all shared one laptop. With pods on their own cores,
+plan for about 150 calls/s per replica for small results; large results
+cost about 1.5 s of CPU per MB, as in the SDK. Details:
 [loadtest/results/gateway-current.md](../loadtest/results/gateway-current.md).
+The old numbers on this page (October 2026) were 20 to 28 calls/s per
+process.
 
 ## How to size a deployment
 
@@ -173,20 +219,22 @@ with one per node.
 **Gateway.** Size it by tool calls per second, not spans:
 
 ```
-pods = peak tool calls/s / 20   (calls per pod per second, measured above)
+pods = peak tool calls/s / 150   (small results, measured above)
 ```
 
-Give each pod about 1 CPU and 1 GiB of memory (Presidio and spaCy are
-loaded in every process, about 300 MB). Use Redis for sessions as soon as
-there is more than one replica.
+Add CPU for large results (about 1.5 s per MB scanned). Give each pod about
+1 CPU and 1 GiB of memory (Presidio and spaCy are loaded in every process,
+about 440 MB). Use Redis for sessions as soon as there is more than one
+replica.
 
 ## Limits
 
-* **SDK detection is the slowest step.** Tens of milliseconds per tool call
-  on a laptop core, and threads do not add throughput. This is the number to
-  watch for tool heavy agents.
-* **Gateway throughput per pod is limited by detection too**, and the gateway
-  is one Python process per pod. Scale it out with replicas, not threads.
+* **SDK detection is the slowest step.** About 3 ms for a 1 KB call and
+  1.5 s per MB on a laptop core, and threads do not add throughput. This is
+  the number to watch for tool heavy agents and big tool results. Scale with
+  processes.
+* **The gateway is one Python process per pod.** Scale it out with
+  replicas, not threads.
 * **The collector's redaction regexes** cost about 4 times as much as the
   Rego decision itself. Fine at the numbers above, but it is the first thing
   to optimize in the Go processor if needed.
@@ -198,8 +246,10 @@ there is more than one replica.
   but expect a short bump in latency.
 * **The routing tier can drop data** if every policy pod is down for longer
   than its retry window (2 minutes) or its queue (5,000 batches) fills.
-* **Detection fails open.** If Presidio or spaCy cannot load, `taintward/sdk/detect.py`
-  finds nothing, and the collector only redacts spans marked sensitive. The
+* **Detection without spaCy is weaker.** If Presidio or spaCy cannot load,
+  `taintward/sdk/detect.py` falls back to its regex rules only (no names or
+  places) and `health()` says so; `TAINTWARD_FAIL_CLOSED=1` refuses calls
+  to non-internal sinks instead. The
   gateway image checks detection at build time for this reason (see
   [loadtest/results/kind-verification.md](../loadtest/results/kind-verification.md)).
 * **The file exporter writes per pod.** With several pods you get several

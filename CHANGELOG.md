@@ -289,6 +289,30 @@
   diagrams on the concept, guide and recipe pages, and hover help for short
   terms such as PII and MCP.
 
+- Detection is about twice as fast, with exactly the same results: a
+  wrapped tool call on a 1 KB payload takes 3.1 ms instead of 6.6 ms (p50)
+  on the benchmark laptop, and 10 KB and 100 KB payloads take 2.4 to 2.6
+  times less. spaCy no longer runs a step its NER does not use, regex and
+  key-based rules skip values that lack a character every match needs (a
+  digit, `@` or `:`), repeated values go through the regex rules once, and
+  the redaction and masking walks do less per value. See "Round 4: speed"
+  in the benchmark page.
+
+- Big payloads: a wrapped call on 1 MB takes 1.5 s instead of 4.7 s, and
+  the time now grows in a straight line with size. A wrapped call keeps
+  what its input held, so the tool's output no longer detects those values
+  again once a payload is bigger than the detection cache, and spaCy reads
+  a big batch on 2 threads (`TAINTWARD_NER_THREADS`). Same results.
+
+- An `async def` tool with a payload over about 8 KB is scanned in a worker
+  thread, so one big payload no longer stops the event loop (1 MB: the
+  longest stop went from 4 s to about 50 ms). `GuardedCall.prepare` and
+  `prepare_async` are the input step on its own.
+
+- `loadtest/sdk_throughput.py --fresh` sends new values on every call, so
+  the detection cache does not hide the cost. The SDK and gateway numbers
+  in the scaling page are measured again with the current code.
+
 - `taintward.sdk` loads `detect`, `instrumentation` and `taint` on first use,
   and `ToolPolicy` lives in `taintward.sdk.destinations` (still importable
   from `taintward.sdk.integrations`), so the control plane and the audit

@@ -28,6 +28,7 @@ linear flows are automatic via OTel context.
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import functools
 import inspect
@@ -42,6 +43,7 @@ from opentelemetry import baggage, trace
 from opentelemetry import context as context_api
 from opentelemetry.trace import Status, StatusCode
 
+from taintward.sdk import _walk
 from taintward.sdk import detect as _detect
 from taintward.sdk import taint as tnt
 from taintward.sdk.detect import detect_mapping, detection_scope, mask_value, taint_for
@@ -185,6 +187,27 @@ def _jsonable(obj: Any) -> str:
         return _mask_str(_detect.safe_str(obj))
 
 
+# An async tool's payload of at least this many characters is detected in a
+# worker thread (about 10 ms of work): the event loop then keeps serving
+# other tasks, instead of stopping for the whole scan (about 1 s per MB).
+# Below it the thread hop would cost more than it saves.
+_OFFLOAD_CHARS = 8_000
+
+
+async def _off_loop(fn: Callable, payload: Any, *args: Any) -> Any:
+    """``fn(*args)`` (or ``fn()``), in the event loop's default thread pool
+    when ``payload`` is big and an asyncio loop is running, else inline.
+    The caller's context goes with it, so detection scopes work the same."""
+    if not _walk.at_least(payload, _OFFLOAD_CHARS):
+        return fn(*args)
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:  # not asyncio (trio, ...): stay inline
+        return fn(*args)
+    ctx = contextvars.copy_context()
+    return await loop.run_in_executor(None, functools.partial(ctx.run, fn, *args))
+
+
 # The GuardedCall whose sink is running right now. A call made inside it
 # (a tool that calls another wrapped tool) hands its taint to this parent,
 # so the parent's own result and the calls after it see that taint even
@@ -260,6 +283,13 @@ class GuardedCall:
         self._call_token: contextvars.Token | None = None
         self._nested: tnt.TaintLabel | None = None
         self._nested_lock = threading.Lock()
+        # Detections of this call's input, reused for its output (see
+        # detect.detection_scope).
+        self._memo: dict = {}
+        # Set by prepare(): what the input holds and the span's copy of it.
+        self._prepared = False
+        self._input_label: tnt.TaintLabel | None = None
+        self._view_json: str = ""
 
     def absorb(self, label: tnt.TaintLabel) -> None:
         """Take the taint of a call that ran inside this one."""
@@ -269,23 +299,29 @@ class GuardedCall:
             self._nested = label if self._nested is None else self._nested.merge(label)
 
     # -- enter: detect, redact, open span ----------------------------------
-    def __enter__(self) -> "GuardedCall":
+    def _refuse_if_degraded(self, during: bool = False) -> None:
         if FAIL_CLOSED and self.destination != DEST_INTERNAL and _detect.is_degraded():
+            if during:
+                raise _detect.DetectionDegradedError(
+                    f"taintward: refusing {self.name!r} ({self.destination} sink): "
+                    f"sensitive-data detection failed during this call "
+                    f"({_detect.health()['mode']}) and TAINTWARD_FAIL_CLOSED is on")
             raise _detect.DetectionDegradedError(
                 f"taintward: refusing {self.name!r} ({self.destination} sink): "
                 f"sensitive-data detection is degraded ({_detect.health()['mode']}) "
                 "and TAINTWARD_FAIL_CLOSED is on")
 
-        links = []
-        for sc in self._link_ctxs:
-            try:
-                links.append(trace.Link(sc))
-            except Exception:
-                pass
+    def prepare(self) -> None:
+        """Detect taint in the input and redact it for the destination.
 
-        tr = self._tracer or trace.get_tracer("taintward")
-        incoming = _incoming_taint()  # chain-level taint (baggage + run box)
-
+        Only CPU work: it does not touch the caller's context (span, taint,
+        current call), so an async wrapper can run it in a worker thread
+        while the event loop serves other tasks. ``__enter__`` runs it when
+        it has not run yet.
+        """
+        if self._prepared:
+            return
+        self._refuse_if_degraded()
         # Field-level taint on the input, computed from the ORIGINAL input so
         # the label reflects what was actually requested. Keyword names are
         # kept so they count as context (a kwarg ``ssn="536228491"``).
@@ -293,12 +329,12 @@ class GuardedCall:
         # One detection_scope covers detection and redaction: every value is
         # detected once here and the redactor's own lookups reuse the result
         # (including hits that only fired because of the key).
-        with detection_scope():
+        with detection_scope(memo=self._memo):
             if self._raw_args or self._raw_kwargs:
                 in_detections = detect_mapping([self._raw_args, self._raw_kwargs])
             else:
                 in_detections = []
-            input_label = taint_for(in_detections)
+            self._input_label = taint_for(in_detections)
 
             # Phase 4 egress gate: redact the ACTUAL input for this destination
             # BEFORE the call. internal -> reversible token; external/llm/log/rag
@@ -322,22 +358,41 @@ class GuardedCall:
                     for k, v in self.kwargs.items()}}
             if DRY_RUN and MASK_IN_PROCESS:
                 view = mask_value(view)  # the sink gets raw values, the span never
+        self._view_json = _jsonable(view)
+        self._prepared = True
+
+    async def prepare_async(self) -> None:
+        """``prepare`` for an async caller: a big input is detected in a
+        worker thread, so one large payload does not stop the event loop."""
+        if not self._prepared:
+            await _off_loop(self.prepare, [self._raw_args, self._raw_kwargs])
+
+    def __enter__(self) -> "GuardedCall":
+        self.prepare()
+        assert self._input_label is not None  # set by prepare
+
+        links = []
+        for sc in self._link_ctxs:
+            try:
+                links.append(trace.Link(sc))
+            except Exception:
+                pass
+
+        tr = self._tracer or trace.get_tracer("taintward")
+        incoming = _incoming_taint()  # chain-level taint (baggage + run box)
+        input_label = self._input_label
 
         # Detection can break during this very call (it then returns no
         # findings, so the input above was not redacted). With fail closed
         # on, that call must not go out either.
-        if FAIL_CLOSED and self.destination != DEST_INTERNAL and _detect.is_degraded():
-            raise _detect.DetectionDegradedError(
-                f"taintward: refusing {self.name!r} ({self.destination} sink): "
-                f"sensitive-data detection failed during this call "
-                f"({_detect.health()['mode']}) and TAINTWARD_FAIL_CLOSED is on")
+        self._refuse_if_degraded(during=True)
 
         merged_in = (incoming or tnt.TaintLabel.of(set())).merge(input_label)
         self.merged_in = merged_in
         ctx = tnt.attach(merged_in)  # nested calls inherit the taint
 
         attrs = dict(self._attributes)
-        attrs[self._input_attr] = _jsonable(view)
+        attrs[self._input_attr] = self._view_json
         # Tell the collector the stored arguments are already redacted. Not
         # set in dry run or when a sidecar collector does the masking.
         if self._input_attr == _TOOL_ARGS_ATTR and not DRY_RUN and MASK_IN_PROCESS:
@@ -374,18 +429,32 @@ class GuardedCall:
         plain value (for example a framework message object).
         """
         seen = result if view is None else view
+        self._store_output(*self._scan_output(seen, self._span_hex()))
+
+    async def record_result_async(self, result: Any, *, view: Any = None) -> None:
+        """``record_result`` for an async caller: a big output is scanned in
+        a worker thread, so the event loop keeps serving other tasks."""
+        seen = result if view is None else view
+        self._store_output(*await _off_loop(self._scan_output, seen, seen, self._span_hex()))
+
+    def _span_hex(self) -> str:
+        return format(self.span.get_span_context().span_id, "016x")
+
+    def _scan_output(self, seen: Any, source_span_id: str) -> tuple[tnt.TaintLabel, str]:
+        """CPU work only (see ``prepare``): the output's taint and the masked
+        copy stored on the span."""
         # Detect once; masking below reuses the result inside the scope.
-        with detection_scope():
+        with detection_scope(memo=self._memo):
             out_detections = detect_mapping([seen])
-            output_label = taint_for(
-                out_detections,
-                source_span_id=format(self.span.get_span_context().span_id, "016x"),
-            )
+            output_label = taint_for(out_detections, source_span_id=source_span_id)
             # always masked here, also with TAINTWARD_MASK_IN_SDK=0 (gap G5)
             stored = mask_value(seen)
+        return output_label, _jsonable(stored)
+
+    def _store_output(self, output_label: tnt.TaintLabel, stored_json: str) -> None:
         assert self.merged_in is not None  # set by __enter__
         self.merged_out = self.merged_in.merge(output_label)
-        self.span.set_attribute(self._output_attr, _jsonable(stored))
+        self.span.set_attribute(self._output_attr, stored_json)
 
     # -- exit: violation flag, end span, carry taint forward ---------------
     def __exit__(self, exc_type, exc, tb) -> Literal[False]:
@@ -416,6 +485,7 @@ class GuardedCall:
             if exc is not None:
                 record_masked_exception(span, exc)
         finally:
+            self._memo.clear()  # the call is over: drop the values it held
             self._cm.__exit__(exc_type, exc, tb)
 
         # Outside the span: carry the outgoing chain taint to the *next*
@@ -477,9 +547,11 @@ def instrument_tool(
         if inspect.iscoroutinefunction(fn):
             @functools.wraps(fn)
             async def async_wrapper(*args, **kwargs):
-                with _call(args, kwargs) as call:
+                call = _call(args, kwargs)
+                await call.prepare_async()  # a big input: off the event loop
+                with call:
                     result = await fn(*call.args, **call.kwargs)
-                    call.record_result(result)
+                    await call.record_result_async(result)
                 return result
             return async_wrapper
 

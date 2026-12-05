@@ -468,8 +468,24 @@ def _is_key_to_scan(k) -> bool:
 
 
 def _redact_walk(value, destination: str, r: "Redactor", subject, placeholders):
+    # detect imports this module, so it is imported here, on first use.
     from taintward.sdk.detect import detect_text, safe_str
 
+    return _walk_redact(value, destination, r, subject, placeholders, detect_text, safe_str)
+
+
+def _walk_redact(value, destination, r, subject, placeholders, detect_text, safe_str):
+    """The body of _redact_walk, with the detect functions passed in (an
+    import statement on every value of a payload was a measurable cost)."""
+    rest = (destination, r, subject, placeholders, detect_text, safe_str)
+    t = type(value)
+    if t is list:  # the common containers first: the checks below are slower
+        return [_walk_redact(v, *rest) for v in value]
+    if t is dict:
+        return _walk.rebuild_mapping(value, _walk.unique_keys(
+            (k, _walk_redact(k, *rest) if type(k) is str or _is_key_to_scan(k) else k,
+             _walk_redact(v, *rest))
+            for k, v in value.items()))
     if isinstance(value, str):
         ds = detect_text(value)
         if placeholders is not None:
@@ -482,26 +498,24 @@ def _redact_walk(value, destination: str, r: "Redactor", subject, placeholders):
         def key(k):
             if not _is_key_to_scan(k):
                 return k
-            return _redact_walk(k, destination, r, subject, placeholders)
+            return _walk_redact(k, *rest)
         return _walk.rebuild_mapping(value, _walk.unique_keys(
-            (k, key(k), _redact_walk(v, destination, r, subject, placeholders))
-            for k, v in value.items()))
+            (k, key(k), _walk_redact(v, *rest)) for k, v in value.items()))
     if _walk.is_collection(value):
-        return _walk.rebuild_collection(
-            value, [_redact_walk(v, destination, r, subject, placeholders) for v in value])
+        return _walk.rebuild_collection(value, [_walk_redact(v, *rest) for v in value])
     if _walk.is_scalar_leaf(value):
         return value
     if isinstance(value, enum.Enum) and not isinstance(value, str):
         # str(Color.RED) is "Color.RED", which hides the value a JSON or
         # pydantic encoder would send, so check the value itself.
-        redacted = _redact_walk(value.value, destination, r, subject, placeholders)
+        redacted = _walk_redact(value.value, *rest)
         return value if redacted == value.value else redacted
     # int, float, Decimal, bytes, any object: check its str form. A sensitive
     # value is replaced by the redacted string, never passed on unchanged.
     text = safe_str(value)
     if text is None:
         return "[REDACTED]"  # cannot be checked, so it cannot be passed on
-    redacted = _redact_walk(text, destination, r, subject, placeholders)
+    redacted = _walk_redact(text, *rest)
     return value if redacted == text else redacted
 
 

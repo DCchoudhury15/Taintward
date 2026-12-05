@@ -6,6 +6,10 @@ Each worker calls two ``@instrument_tool`` tools in a loop for a fixed time:
 * ``leak``:  an external tool whose payload carries an SSN, an email and an
              AWS key (detect + taint + mask on every call)
 
+With ``--fresh`` every call gets an SSN, email and note the SDK has not
+seen before (names cycle through 90), so the detection cache helps only
+with the names: closer to real traffic than the same payload over and over.
+
 Spans go to an in memory exporter through a BatchSpanProcessor, so no
 network time is counted (point --otlp-endpoint at a collector to include it).
 
@@ -14,6 +18,7 @@ Usage (from the repo root):
     .venv/bin/python loadtest/sdk_throughput.py                       # threads 1 2 4 8
     .venv/bin/python loadtest/sdk_throughput.py --threads 1 4 --processes 4
     .venv/bin/python loadtest/sdk_throughput.py --label after-fast-detect
+    .venv/bin/python loadtest/sdk_throughput.py --fresh --processes 2 4 --label fresh
 
 It prints a markdown table and writes loadtest/results/sdk-<label>.json and
 .md, so runs before and after a change can be compared.
@@ -46,7 +51,26 @@ LEAK = {
 }
 
 
-def _setup(otlp_endpoint: str | None):
+_FIRST = ["Alice", "Maria", "James", "Priya", "Lukas", "Sofia", "Wei", "Daniel", "Aisha", "Kenji"]
+_LAST = ["Lee", "Garcia", "Chen", "Khan", "Muller", "Johnson", "Okafor", "Rossi", "Tanaka"]
+
+
+def _fresh(base: dict, n: int) -> dict:
+    """``base`` with values no earlier call had (call number ``n``)."""
+    if "employee_id" in base:  # clean
+        return {"employee_id": f"e-{n}", "fields": ["team", "manager"],
+                "note": f"weekly sync moved to room {n}"}
+    first, last = _FIRST[n % len(_FIRST)], _LAST[(n // len(_FIRST)) % len(_LAST)]
+    return {
+        "employee": f"{first} {last}",
+        "ssn": f"{100 + n % 500:03d}-{10 + n % 89:02d}-{1000 + n % 8999:04d}",
+        "email": f"{first.lower()}.{last.lower()}{n}@example.com",
+        "deploy_key": base["deploy_key"],
+        "note": f"send record {n} to the auditor",
+    }
+
+
+def _setup(otlp_endpoint: str | None, fresh: bool = False):
     from opentelemetry import trace
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -84,7 +108,11 @@ def _setup(otlp_endpoint: str | None):
     # Warm up Presidio and spaCy (the first call builds the analyzer).
     clean_tool(CLEAN)
     leak_tool(LEAK)
-    return provider, {"clean": lambda: clean_tool(CLEAN), "leak": lambda: leak_tool(LEAK)}
+    if not fresh:
+        return provider, {"clean": lambda: clean_tool(CLEAN), "leak": lambda: leak_tool(LEAK)}
+    counter = iter(range(os.getpid() * 10_000_000, 2**62))  # unique per process too
+    return provider, {"clean": lambda: clean_tool(_fresh(CLEAN, next(counter))),
+                      "leak": lambda: leak_tool(_fresh(LEAK, next(counter)))}
 
 
 def _loop(fn, seconds: float) -> int:
@@ -111,18 +139,20 @@ def run_threads(calls, kind: str, threads: int, seconds: float) -> float:
     return sum(counts) / (time.perf_counter() - t0)
 
 
-def _proc_worker(kind: str, seconds: float, otlp: str | None, ready, start, q) -> None:
-    provider, calls = _setup(otlp)
+def _proc_worker(kind: str, seconds: float, otlp: str | None, fresh: bool, ready, start,
+                 q) -> None:
+    provider, calls = _setup(otlp, fresh)
     ready.put(1)
     start.wait()
     q.put(_loop(calls[kind], seconds))
     provider.shutdown()
 
 
-def run_processes(kind: str, procs: int, seconds: float, otlp: str | None) -> float:
+def run_processes(kind: str, procs: int, seconds: float, otlp: str | None,
+                  fresh: bool = False) -> float:
     ctx = mp.get_context("spawn")
     ready, start, q = ctx.Queue(), ctx.Event(), ctx.Queue()
-    ps = [ctx.Process(target=_proc_worker, args=(kind, seconds, otlp, ready, start, q))
+    ps = [ctx.Process(target=_proc_worker, args=(kind, seconds, otlp, fresh, ready, start, q))
           for _ in range(procs)]
     for p in ps:
         p.start()
@@ -142,9 +172,11 @@ def main() -> int:
     ap.add_argument("--seconds", type=float, default=10.0)
     ap.add_argument("--otlp-endpoint", default=None)
     ap.add_argument("--label", default="current")
+    ap.add_argument("--fresh", action="store_true",
+                    help="new values on every call, so the detection cache never hits")
     args = ap.parse_args()
 
-    provider, calls = _setup(args.otlp_endpoint)
+    provider, calls = _setup(args.otlp_endpoint, args.fresh)
     rows = []
     for kind in ("clean", "leak"):
         for n in args.threads:
@@ -152,7 +184,7 @@ def main() -> int:
             rows.append({"payload": kind, "mode": "threads", "workers": n, "calls_per_s": round(rate, 1)})
             print(f"{kind:5s} threads={n:<3d} {rate:9.1f} calls/s", flush=True)
         for n in args.processes:
-            rate = run_processes(kind, n, args.seconds, args.otlp_endpoint)
+            rate = run_processes(kind, n, args.seconds, args.otlp_endpoint, args.fresh)
             rows.append({"payload": kind, "mode": "processes", "workers": n, "calls_per_s": round(rate, 1)})
             print(f"{kind:5s} procs={n:<3d}   {rate:9.1f} calls/s", flush=True)
     provider.shutdown()
@@ -163,6 +195,7 @@ def main() -> int:
         "cpus": os.cpu_count(),
         "seconds_per_point": args.seconds,
         "exporter": args.otlp_endpoint or "in-memory (dropped)",
+        "fresh": args.fresh,
         "time": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     out = ROOT / "loadtest" / "results"
@@ -170,7 +203,9 @@ def main() -> int:
     (out / f"sdk-{args.label}.json").write_text(json.dumps({"meta": meta, "rows": rows}, indent=2) + "\n")
     lines = [f"# SDK throughput ({args.label})", "",
              f"{meta['time']}, Python {meta['python']}, {meta['cpus']} CPUs, "
-             f"{args.seconds:g} s per point, exporter: {meta['exporter']}.", "",
+             f"{args.seconds:g} s per point, exporter: {meta['exporter']}, "
+             + ("new values on every call (no cache hits)." if args.fresh
+                else "the same two payloads on every call (cache hits after the first)."), "",
              "| payload | mode | workers | wrapped calls/s |", "|---|---|---|---|"]
     lines += [f"| {r['payload']} | {r['mode']} | {r['workers']} | {r['calls_per_s']:.0f} |" for r in rows]
     (out / f"sdk-{args.label}.md").write_text("\n".join(lines) + "\n")

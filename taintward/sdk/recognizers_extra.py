@@ -21,7 +21,11 @@ from __future__ import annotations
 
 import re
 
-from taintward.sdk.recognizers_intl import INTL_KEY_PATTERNS, INTL_RECOGNIZERS
+from taintward.sdk.recognizers_intl import (
+    INTL_DIGIT_ONLY,
+    INTL_KEY_PATTERNS,
+    INTL_RECOGNIZERS,
+)
 
 try:
     from presidio_analyzer import Pattern, PatternRecognizer
@@ -247,6 +251,11 @@ KEY_PATTERNS = (_SSN_CONTEXT, _SECRET_KEY) + INTL_KEY_PATTERNS
 
 # Run for every value (key_words may be "").
 CONTEXT_RECOGNIZERS = (plain_ssn, spaced_digits, street_address, keyed_secret) + INTL_RECOGNIZERS
+
+# The ones that can only find something in a value with a digit in it (each
+# returns [] otherwise), so detect.py skips them for values without one.
+# tests/test_detect_speed.py checks this for every function listed here.
+CONTEXT_DIGIT_ONLY = frozenset({plain_ssn, spaced_digits, street_address}) | INTL_DIGIT_ONLY
 
 # Entity types the context recognizers can produce, with their Sensitivity
 # class as a string ("pii" / "secret"); detect.py maps them.

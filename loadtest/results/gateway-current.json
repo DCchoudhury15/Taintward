@@ -4,7 +4,7 @@
     "python": "3.12.3",
     "cpus": 12,
     "seconds_per_point": 10.0,
-    "time": "2026-10-25 13:16:23"
+    "time": "2026-12-05 15:34:17"
   },
   "rows": [
     {
@@ -12,154 +12,154 @@
       "tool": "clean",
       "replicas": 1,
       "concurrency": 1,
-      "calls_per_s": 21.5
+      "calls_per_s": 232.6
     },
     {
       "mode": "stdio",
       "tool": "clean",
       "replicas": 1,
       "concurrency": 4,
-      "calls_per_s": 20.7
+      "calls_per_s": 360.9
     },
     {
       "mode": "stdio",
       "tool": "sensitive",
       "replicas": 1,
       "concurrency": 1,
-      "calls_per_s": 27.8
+      "calls_per_s": 232.5
     },
     {
       "mode": "stdio",
       "tool": "sensitive",
       "replicas": 1,
       "concurrency": 4,
-      "calls_per_s": 26.4
+      "calls_per_s": 369.9
     },
     {
       "mode": "http",
       "tool": "clean",
       "replicas": 1,
       "concurrency": 1,
-      "calls_per_s": 24.7
+      "calls_per_s": 142.9
     },
     {
       "mode": "http",
       "tool": "clean",
       "replicas": 1,
       "concurrency": 4,
-      "calls_per_s": 19.9
+      "calls_per_s": 218.8
     },
     {
       "mode": "http",
       "tool": "clean",
       "replicas": 1,
       "concurrency": 8,
-      "calls_per_s": 17.4
+      "calls_per_s": 238.9
     },
     {
       "mode": "http",
       "tool": "sensitive",
       "replicas": 1,
       "concurrency": 1,
-      "calls_per_s": 26.0
+      "calls_per_s": 139.2
     },
     {
       "mode": "http",
       "tool": "sensitive",
       "replicas": 1,
       "concurrency": 4,
-      "calls_per_s": 24.6
+      "calls_per_s": 214.3
     },
     {
       "mode": "http",
       "tool": "sensitive",
       "replicas": 1,
       "concurrency": 8,
-      "calls_per_s": 21.3
+      "calls_per_s": 232.7
     },
     {
       "mode": "http",
       "tool": "clean",
       "replicas": 2,
       "concurrency": 1,
-      "calls_per_s": 24.7
+      "calls_per_s": 141.7
     },
     {
       "mode": "http",
       "tool": "clean",
       "replicas": 2,
       "concurrency": 4,
-      "calls_per_s": 34.3
+      "calls_per_s": 258.6
     },
     {
       "mode": "http",
       "tool": "clean",
       "replicas": 2,
       "concurrency": 8,
-      "calls_per_s": 28.3
+      "calls_per_s": 290.7
     },
     {
       "mode": "http",
       "tool": "sensitive",
       "replicas": 2,
       "concurrency": 1,
-      "calls_per_s": 26.7
+      "calls_per_s": 139.8
     },
     {
       "mode": "http",
       "tool": "sensitive",
       "replicas": 2,
       "concurrency": 4,
-      "calls_per_s": 38.9
+      "calls_per_s": 262.0
     },
     {
       "mode": "http",
       "tool": "sensitive",
       "replicas": 2,
       "concurrency": 8,
-      "calls_per_s": 33.5
+      "calls_per_s": 296.4
     },
     {
       "mode": "http",
       "tool": "clean",
       "replicas": 4,
       "concurrency": 1,
-      "calls_per_s": 24.5
+      "calls_per_s": 141.8
     },
     {
       "mode": "http",
       "tool": "clean",
       "replicas": 4,
       "concurrency": 4,
-      "calls_per_s": 43.7
+      "calls_per_s": 282.1
     },
     {
       "mode": "http",
       "tool": "clean",
       "replicas": 4,
       "concurrency": 8,
-      "calls_per_s": 40.2
+      "calls_per_s": 305.8
     },
     {
       "mode": "http",
       "tool": "sensitive",
       "replicas": 4,
       "concurrency": 1,
-      "calls_per_s": 20.2
+      "calls_per_s": 138.3
     },
     {
       "mode": "http",
       "tool": "sensitive",
       "replicas": 4,
       "concurrency": 4,
-      "calls_per_s": 43.9
+      "calls_per_s": 288.8
     },
     {
       "mode": "http",
       "tool": "sensitive",
       "replicas": 4,
       "concurrency": 8,
-      "calls_per_s": 39.5
+      "calls_per_s": 314.4
     }
   ]
 }

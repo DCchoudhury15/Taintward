@@ -50,12 +50,15 @@ import re
 import threading
 import unicodedata
 from collections import OrderedDict
-from typing import Iterable, Iterator, Mapping
+from typing import Callable, Iterable, Iterator, Mapping
 
 from taintward.core.doe import Sensitivity
 from taintward.sdk import _lang, _walk
+from taintward.sdk._regex_need import recognizer_need as _recognizer_need
+from taintward.sdk._regex_need import tester as _need_tester
 from taintward.sdk.envflags import env_flag
 from taintward.sdk.recognizers_extra import (
+    CONTEXT_DIGIT_ONLY,
     CONTEXT_RECOGNIZERS,
     EXTRA_CONTEXT,
     EXTRA_PATTERNS,
@@ -358,6 +361,11 @@ _CONTEXT_BOOST = 0.35
 _CONTEXT_MIN = 0.4
 
 _PHONE_HINT = re.compile(r"(?:\d\D{0,3}){7}")
+_HAS_DIGIT = re.compile(r"\d").search
+
+# Recognizers with their own analyze() that only report text matched by
+# their own patterns, so the _regex_need shortcut is safe for them too.
+_NEED_SAFE_CUSTOM = frozenset({"IbanRecognizer"})
 
 try:
     import regex as _presidio_re  # the regex module Presidio compiles patterns with
@@ -382,8 +390,77 @@ _PERSON_BAD = re.compile(r"[\d_=@/\\:<>{}\[\]]")
 _EN_GUESS = (None, "en")
 
 
+# A big batch (a large payload) is split over a few threads. spaCy's heavy
+# maths runs without the GIL, so 2 threads take about 0.6 of the time. spaCy
+# gives each doc the same answer whatever other docs share its batch, so
+# the result does not change (tests/test_detect_speed.py checks it).
+_PARALLEL_MIN_CHARS = 16_000
+
+
+def ner_threads() -> int:
+    """Threads spaCy may use for one big batch: TAINTWARD_NER_THREADS, by
+    default 2 (1 on a single CPU). 1 turns the split off."""
+    raw = os.environ.get("TAINTWARD_NER_THREADS", "")
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            pass
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    return min(2, cpus)
+
+
+def _run_spacy(nlp, disable: list[str], texts: list[str]):
+    """``nlp.pipe`` over ``texts``, in order; big batches over a few threads."""
+    n = ner_threads()
+    if n <= 1 or len(texts) < 2 or sum(map(len, texts)) < _PARALLEL_MIN_CHARS:
+        return nlp.pipe(texts, disable=disable, batch_size=32)
+    n = min(n, len(texts))
+    size = -(-len(texts) // n)
+    groups = [texts[i:i + size] for i in range(0, len(texts), size)]
+    done: list[list | None] = [None] * len(groups)
+    errors: list[BaseException] = []
+
+    def work(k: int) -> None:
+        try:
+            done[k] = list(nlp.pipe(groups[k], disable=disable, batch_size=32))
+        except BaseException as exc:  # noqa: BLE001 - raised again below
+            errors.append(exc)
+
+    helpers = [threading.Thread(target=work, args=(k,), name="taintward-ner", daemon=True)
+               for k in range(1, len(groups))]
+    for t in helpers:
+        t.start()
+    work(0)
+    for t in helpers:
+        t.join()
+    if errors:
+        raise errors[0]
+    return [doc for part in done for doc in part or ()]
+
+
 def _ner_disable(nlp) -> list[str]:
-    keep = {"tok2vec", "ner"}
+    """Every pipe the ``ner`` step does not need.
+
+    In ``en_core_web_sm`` the ``ner`` step has its own word encoder, and the
+    shared ``tok2vec`` only feeds the tagger and parser. Running it anyway
+    was about half of the spaCy time per call, for nothing. A model whose
+    ``ner`` listens to a shared encoder keeps that encoder, and so does an
+    encoder that cannot say who listens to it.
+    """
+    keep = {"ner"}
+    for name in nlp.pipe_names:
+        if name == "ner":
+            continue
+        listeners = getattr(nlp.get_pipe(name), "listening_components", None)
+        if listeners is None:
+            if name in ("tok2vec", "transformer"):
+                keep.add(name)
+        elif "ner" in listeners:
+            keep.add(name)
     return [p for p in nlp.pipe_names if p not in keep]
 
 
@@ -482,6 +559,15 @@ class _Segment:
     def add(self, etype: str, a: int, b: int, score: float, ctx: tuple) -> None:
         self.results.append((etype, a, b, score, ctx))
 
+    def copy(self) -> "_Segment":
+        """A second copy of this value, with the hits found so far."""
+        c = _Segment.__new__(_Segment)
+        c.text, c.key, c.norm, c.pmap = self.text, self.key, self.norm, self.pmap
+        c.results = list(self.results)
+        c.lower_words = self.lower_words
+        c.failed = self.failed
+        return c
+
 
 class _Piece:
     """A part of a value that one recognizer is run on. Hits go to the value
@@ -547,6 +633,22 @@ class _Engine:
             self.pattern_recs.append((r, list(r.supported_entities), tuple(dict.fromkeys(ctx)),
                                       _best_score(r, bool(ctx))))
         self.all_context = frozenset(c for _, _, ctx, _ in self.pattern_recs for c in ctx)
+        # A recognizer whose every match must contain a digit (or an "@", or
+        # a ":") only scans the values that have one: see _regex_need. That
+        # holds for plain PatternRecognizers, and for Presidio's IBAN one,
+        # whose own analyze() only reports spans that start inside a match
+        # of its patterns (tests/test_detect_speed.py checks both).
+        self.needs: dict[int, str] = {}
+        self.need_tests: dict[str, Callable[[str], bool]] = {}
+        for r, _, _, _ in self.pattern_recs:
+            if not getattr(r, "patterns", None) or _PatternRecognizer is None:
+                continue
+            if (type(r).analyze is _PatternRecognizer.analyze
+                    or type(r).__name__ in _NEED_SAFE_CUSTOM):
+                need = _recognizer_need([(pat.regex, r.global_regex_flags) for pat in r.patterns])
+                if need:
+                    self.needs[id(r)] = need
+                    self.need_tests[need] = _need_tester(need)
 
     # -- pattern recognizers -------------------------------------------------
     @staticmethod
@@ -597,6 +699,7 @@ class _Engine:
         noise = _noise_types
         joined_all = None
         joined_digits = None
+        joined_need: dict[str, tuple] = {}
         for rec, ents, ctx, best in self.pattern_recs:
             if all(e in noise for e in ents):
                 continue  # this recognizer only finds ignored types
@@ -616,6 +719,13 @@ class _Engine:
                     # cost seconds per 100 KB here for nothing.
                     group = [p for s in group for p in _context_pieces(s, ctx)]
                     text, starts = self._join(group)
+            elif id(rec) in self.needs:
+                need = self.needs[id(rec)]
+                if need not in joined_need:
+                    has = self.need_tests[need]
+                    nsegs = [s for s in segs if has(s.norm)]
+                    joined_need[need] = (nsegs, *self._join(nsegs))
+                group, text, starts = joined_need[need]
             else:
                 if joined_all is None:
                     joined_all = (segs, *self._join(segs))
@@ -711,7 +821,7 @@ class _Engine:
             cur_len += len(piece)
         if cur_parts:
             packs.append((cur_starts, cur_refs, _NER_SEP.join(cur_parts)))
-        docs = nlp.pipe((p[2] for p in packs), disable=disable, batch_size=32)
+        docs = _run_spacy(nlp, disable, [p[2] for p in packs])
         for (starts, refs, packed), doc in zip(packs, docs):
             for ent in doc.ents:
                 if ent.label_ not in wanted:
@@ -746,8 +856,11 @@ class _Engine:
     # -- context recognizers (key / window based) -----------------------------
     @staticmethod
     def run_context(segs: list[_Segment]) -> None:
+        # Most values in tool data have no digit (names, emails, keys, plan
+        # names), and most context recognizers can only fire on one.
+        no_digit = tuple(fn for fn in CONTEXT_RECOGNIZERS if fn not in CONTEXT_DIGIT_ONLY)
         for s in segs:
-            for fn in CONTEXT_RECOGNIZERS:
+            for fn in (CONTEXT_RECOGNIZERS if _HAS_DIGIT(s.norm) else no_digit):
                 try:
                     found = fn(s.norm, s.key)
                 except Exception as exc:  # noqa: BLE001
@@ -1042,10 +1155,19 @@ def _oversize(text: str) -> list[Detection]:
 _cache: "OrderedDict[tuple, tuple]" = OrderedDict()
 _cache_lock = threading.Lock()
 
-# Inside a detection_scope: value hash -> detections already found for that
-# value in this tool call (with key context), shared by every later lookup.
+# Inside a detection_scope: value -> detections already found for that value
+# in this tool call (with key context), shared by every later lookup. The
+# scope lives for one call only, so the values themselves are the keys (no
+# hashing; the payload holds them anyway).
 _SCOPE: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
     "taintward_detect_scope", default=None)
+
+# One wrapped tool call: what each (value, key context) was found to hold,
+# kept across its input and its output. The LRU cache forgets values once a
+# payload has more than it holds (4,096 by default), and the output of a
+# tool that returns its input then had to be detected all over again.
+_MEMO: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "taintward_detect_memo", default=None)
 
 
 def _vhash(text: str) -> bytes:
@@ -1084,7 +1206,7 @@ def _cache_put(key: tuple, value: tuple) -> None:
 
 
 @contextlib.contextmanager
-def detection_scope() -> Iterator[dict]:
+def detection_scope(memo: dict | None = None) -> Iterator[dict]:
     """Detect each value once for the duration of the block.
 
     ``detect_mapping`` inside the block records what it found for every
@@ -1093,12 +1215,19 @@ def detection_scope() -> Iterator[dict]:
     for example from redaction or masking, gets that same answer instead of
     detecting again. ``instrument_tool`` opens one around its input and its
     output handling.
+
+    ``memo`` is a dict the caller keeps across several blocks (one tool
+    call's input and output): a value detected in one block is not detected
+    again in the next, however big the payload.
     """
     scope: dict = {}
     token = _SCOPE.set(scope)
+    mtoken = _MEMO.set(memo) if memo is not None else None
     try:
         yield scope
     finally:
+        if mtoken is not None:
+            _MEMO.reset(mtoken)
         _SCOPE.reset(token)
 
 
@@ -1127,6 +1256,20 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
     todo: list[tuple[int, _Segment, tuple]] = []
     noise_tag = (tuple(sorted(_noise_types)), _location_alone)
     limit = max_chars()
+    # A payload repeats itself: every row has the same keys, and many rows
+    # the same values ("active", a plan name). The regex rules give the same
+    # answer for every copy of a (value, key context), so they run once per
+    # distinct one. spaCy does not: its answer for a name depends on the
+    # values next to it in the packed document, so it still gets every copy
+    # of a value it reads (see below).
+    first: dict[tuple[str, str], int] = {}  # -> index in todo
+    repeats: list[tuple[int, int]] = []  # (index in items, index in todo)
+    kctxs: dict[str, str] = {}  # key -> key context, for this call
+    # (value, key context) -> detections already known in this call: cache
+    # hits, and inside a wrapped call (see _MEMO) everything found so far.
+    memo = _MEMO.get()
+    known: dict[tuple[str, str], tuple] = (
+        {} if memo is None else memo.setdefault((threshold, noise_tag), {}))
     for i, (text, key) in enumerate(items):
         if not text:
             out[i] = []
@@ -1134,30 +1277,57 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
         if limit > 0 and len(text) > limit:
             out[i] = _oversize(text)
             continue
-        kctx = _key_context(key)
-        ck = (_vhash(text), kctx, threshold, noise_tag)
-        hit = _cache_get(ck)
+        kctx = kctxs.get(key)
+        if kctx is None:
+            kctx = kctxs[key] = _key_context(key)
+        tk = (text, kctx)
+        hit = known.get(tk)
         if hit is not None:
             out[i] = list(hit)
             continue
-        todo.append((i, _Segment(text, kctx), ck))
+        j = first.get(tk)
+        if j is not None:
+            repeats.append((i, j))
+            continue
+        ck = (_vhash(text), kctx, threshold, noise_tag)
+        hit = _cache_get(ck)
+        if hit is None:
+            first[tk] = len(todo)
+            todo.append((i, _Segment(text, kctx), ck))
+            continue
+        known[tk] = hit
+        out[i] = list(hit)
     if todo:
         engine = _get_engine()
         segs = [t[1] for t in todo]
         engine.run_patterns(segs, threshold)
         engine.run_context(segs)
+        # Every copy spaCy would read goes to it in payload order, each with
+        # the regex hits of the first copy, exactly as if each copy had been
+        # detected on its own. The other repeats reuse the first's result.
+        jobs = list(todo)
+        if repeats and engine.nlp is not None:
+            ner_copy = {j for j in {j for _, j in repeats} if _CAPITALIZED.search(todo[j][1].norm)}
+            if ner_copy:
+                extra = [(i, todo[j][1].copy(), todo[j][2]) for i, j in repeats if j in ner_copy]
+                repeats = [(i, j) for i, j in repeats if j not in ner_copy]
+                jobs = sorted(jobs + extra, key=lambda job: job[0])
         try:
-            engine.run_ner(segs)
+            engine.run_ner([job[1] for job in jobs])
         except Exception as exc:  # noqa: BLE001 - spaCy broke at run time
             engine.nlp = None
             _degrade(exc)
-        for i, seg, ck in todo:
+        for i, seg, ck in jobs:
             if seg.failed:
                 out[i] = _unscanned(seg.text)  # not cached: tried again next time
                 continue
             dets = _finish(seg, threshold)
             _cache_put(ck, tuple(dets))
+            if memo is not None:
+                known[(seg.text, seg.key)] = tuple(dets)
             out[i] = dets
+    for i, j in repeats:
+        out[i] = list(out[todo[j][0]])  # type: ignore[arg-type]
     return out  # type: ignore[return-value]
 
 
@@ -1172,7 +1342,7 @@ def detect_text(text: str, *, threshold: float = 0.5) -> list[Detection]:
         return []
     scope = _SCOPE.get()
     if scope is not None and threshold == 0.5:
-        hit = scope.get(_vhash(text))
+        hit = scope.get(text)
         if hit is not None:
             return list(hit)
     try:
@@ -1202,6 +1372,34 @@ def _is_scannable_key(k: object) -> bool:
 
 
 def _leaves(payload: object, key: str, out: list[tuple[str, str]]) -> None:
+    # Exact built-in types first: the checks below against abstract types
+    # (Mapping, Sequence) are slow, and almost every value is one of these.
+    t = type(payload)
+    if t is str:
+        out.append((payload, key))  # type: ignore[arg-type]
+        return
+    if t is list or t is tuple:
+        for v in payload:  # type: ignore[attr-defined]
+            _leaves(v, key, out)
+        return
+    if t is int or t is float:
+        out.append((str(payload), key))
+        return
+    if payload is None:
+        return
+    if t is dict:
+        for k, v in payload.items():  # type: ignore[attr-defined]
+            if type(k) is str:
+                if k:
+                    out.append((k, key))
+                _leaves(v, k, out)
+                continue
+            if _is_scannable_key(k):
+                ks = k if isinstance(k, str) else str(k)
+                if ks:
+                    out.append((ks, key))
+            _leaves(v, str(k), out)
+        return
     if isinstance(payload, Mapping):
         for k, v in payload.items():
             # The key itself is data too ({"234-12-1234": ...}); the parent
@@ -1247,13 +1445,12 @@ def detect_leaves(payload: object) -> list[tuple[str, list[Detection]]]:
     scope = _SCOPE.get()
     if scope is not None:
         for (text, _), dets in zip(items, results):
-            h = _vhash(text)
-            prev = scope.get(h)
+            prev = scope.get(text)
             if prev is None:
-                scope[h] = tuple(dets)
-            elif dets:
+                scope[text] = tuple(dets)
+            elif dets and prev != tuple(dets):
                 seen = {(d.entity_type, d.start, d.end) for d in prev}
-                scope[h] = tuple(prev) + tuple(
+                scope[text] = tuple(prev) + tuple(
                     d for d in dets if (d.entity_type, d.start, d.end) not in seen)
     return [(text, dets) for (text, _), dets in zip(items, results)]
 
@@ -1346,10 +1543,17 @@ def mask_leaf(value: object) -> object:
 
 
 def _mask_key(k: object) -> object:
+    if type(k) is str:
+        return _mask_str(k)  # type: ignore[arg-type]
     return mask_leaf(k) if _is_scannable_key(k) else k
 
 
 def _mask_walk(value: object) -> object:
+    t = type(value)
+    if t is str:  # the common cases first: the checks below are slower
+        return _mask_str(value)  # type: ignore[arg-type]
+    if t is list:
+        return [_mask_walk(v) for v in value]  # type: ignore[attr-defined]
     if isinstance(value, Mapping):
         return _walk.rebuild_mapping(value, _walk.unique_keys(
             (k, _mask_key(k), _mask_walk(v)) for k, v in value.items()))

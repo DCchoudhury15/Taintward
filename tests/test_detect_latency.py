@@ -2,7 +2,7 @@
 
 The latency test uses a 1 KB payload like bench/run_latency.py and fails if
 the median wrapped call is slower than a generous bound (50 ms; the
-benchmark machine measures about 5 ms). The cache is cleared before every
+benchmark machine measures about 3 ms). The cache is cleared before every
 call, so this is the cost for a payload the SDK has not seen before. Set
 TAINTWARD_SKIP_LATENCY_TEST=1 to skip it on very slow machines.
 """

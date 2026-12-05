@@ -456,6 +456,11 @@ def inline_secret(text: str, key_words: str) -> list[tuple]:
 
 INTL_RECOGNIZERS = (national_id, keyed_id, intl_phone, intl_street_address, inline_secret)
 
+# The ones that can only find something in a value with a digit in it (each
+# returns [] otherwise). detect.py does not call them for other values.
+# tests/test_detect_speed.py checks this for every function listed here.
+INTL_DIGIT_ONLY = frozenset({national_id, keyed_id, intl_phone, intl_street_address})
+
 # Keys that make one of these recognizers fire on a value.
 INTL_KEY_PATTERNS = (_ID_WORD, _PHONE_WORD)
 

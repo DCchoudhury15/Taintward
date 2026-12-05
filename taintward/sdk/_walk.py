@@ -93,6 +93,8 @@ def unique_keys(items: Iterable[tuple[Any, Any, Any]]) -> list[tuple[Any, Any]]:
     in the input is never renamed.
     """
     items = list(items)
+    if all(new is old for old, new, _ in items):  # nothing renamed: the usual case
+        return [(old, value) for old, _, value in items]
     used: set = set()
     for old, new, _ in items:
         if new == old:
@@ -108,3 +110,40 @@ def unique_keys(items: Iterable[tuple[Any, Any, Any]]) -> list[tuple[Any, Any]]:
             used.add(new)
         out.append((new, value))
     return out
+
+
+def at_least(value: Any, limit: int) -> bool:
+    """True when the strings in ``value`` (dict keys included) add up to
+    ``limit`` characters or more. Stops as soon as they do, so a small
+    payload costs a few microseconds and a huge one at most ``limit``
+    steps. Containers count as 1 and other leaves as 8.
+    """
+    total = 0
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        t = type(v)
+        # Every step counts at least 1, so a list that holds itself ends too.
+        if t is str:
+            total += len(v) or 1
+        elif t is dict:
+            stack.extend(v.values())
+            stack.extend(v.keys())
+            total += 1
+        elif t is list or t is tuple:
+            stack.extend(v)
+            total += 1
+        elif isinstance(v, Mapping):
+            stack.extend(v.values())
+            stack.extend(v.keys())
+            total += 1
+        elif isinstance(v, (list, tuple, set, frozenset)):
+            stack.extend(v)
+            total += 1
+        elif isinstance(v, str):
+            total += len(v) or 1
+        else:
+            total += 8
+        if total >= limit:
+            return True
+    return False

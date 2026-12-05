@@ -11,28 +11,34 @@ how much sensitive data it finds, how often it raises a false alarm, and how
 much time it adds to every tool call. Everything here can be re-run from the
 `bench/` folder.
 
-Three rounds of work are recorded here. Round 1 added JWT and private key
+Four rounds of work are recorded here. Round 1 added JWT and private key
 recognizers. Round 2 (the "fast path") fixed the two problems round 1 found:
 detection was far too slow, and half of all clean payloads were flagged.
 Round 3 (gap G9) is about data outside the US formats and is measured on
 outside data only: see [Results on outside data](#results-on-outside-data).
+Round 4 made every call about twice as fast with exactly the same results:
+see [Round 4: speed](#round-4-speed). Round 5 is about big payloads and
+async agents: see [Round 5](#round-5-big-payloads-and-async-agents).
 
 ## Summary
 
-| | before round 2 | after round 2 |
-|---|---:|---:|
-| false alarm rate on hard negatives (payload mode) | 0.52 | **0.00** |
-| example-level recall (payload mode) | 0.94 | 0.94 |
-| span precision, strict | 0.42 | **0.96** |
-| span recall, strict | 0.85 | **0.94** |
-| wrapped tool call, 1 KB, p50 | 518 ms | **8.4 ms** |
-| wrapped tool call, 1 KB, p99 | 690 ms | **11.6 ms** |
-| wrapped tool call, 10 KB, p50 | 4,067 ms | **38 ms** |
-| wrapped tool call, 100 KB, p50 | 43,938 ms | **355 ms** |
+| | before round 2 | after round 2 | after round 4 |
+|---|---:|---:|---:|
+| false alarm rate on hard negatives (payload mode) | 0.52 | **0.00** | 0.00 |
+| example-level recall (payload mode) | 0.94 | 0.94 | 0.95 |
+| span precision, strict | 0.42 | **0.96** | 0.96 |
+| span recall, strict | 0.85 | **0.94** | 0.95 |
+| wrapped tool call, 1 KB, p50 | 518 ms | 8.4 ms | **3.1 ms** |
+| wrapped tool call, 1 KB, p99 | 690 ms | 11.6 ms | **4.1 ms** |
+| wrapped tool call, 10 KB, p50 | 4,067 ms | 38 ms | **17 ms** |
+| wrapped tool call, 100 KB, p50 | 43,938 ms | 355 ms | **155 ms** |
 
-The target for the 1 KB wrapped call was p99 under 10 ms. It is close but
-not quite met on this laptop: p50 is 5 to 8 ms and p95 is under 10 ms, but
-p99 is 11 to 12 ms across runs (see "Noise" below).
+The quality scores went up slightly in round 3 and did not move at all in
+round 4. The target for the 1 KB wrapped call was p99 under 10 ms. Round 2
+came close (p99 11 to 12 ms); round 4 meets it with p99 at 4.1 ms. Times
+from different rounds come from different days on the same laptop, so
+compare them loosely; each round's own before and after were run back to
+back.
 
 ## How to reproduce
 
@@ -49,7 +55,8 @@ Results land in `bench/results/` as JSON plus a markdown table:
 * `detection_after_extra_recognizers.*`: after round 1 (this is "before" for round 2)
 * `detection_after_fast_path.*`: after round 2
 * `latency_before_fast_path.*`: timing run after round 1 (before round 2)
-* `latency.*`: timing run after round 2
+* `latency_before_round4.*`: timing run of the code before round 4
+* `latency.*`: timing run after round 4, right after the one above
 
 ## Machine
 
@@ -332,9 +339,9 @@ no longer shifts every later offset.
 4. **Person names:** 2 names in JSON rows are missed by the small spaCy model,
    and capitalized words at the start of a line ("Cookie:", "Push") are
    sometimes called a person.
-5. **1 KB p99** is about 11 ms here, a bit over the 10 ms target. Most of the
-   remaining time is spaCy NER on the name fields and the per-recognizer
-   Python overhead.
+5. **1 KB p99** was about 11 ms here after round 2, a bit over the 10 ms
+   target. Round 4 brought it to 4.1 ms; see [Round 4: speed](#round-4-speed)
+   for what is left.
 
 ## Results on outside data
 
@@ -494,6 +501,192 @@ multilingual model is cheaper than the English one on text in other
 languages, and the new rules add about 1 ms per document. On short texts
 both took 2.6 to 3.4 ms.
 
+## Round 4: speed
+
+!!! abstract "In short"
+
+    The 1 KB wrapped call went from 6.6 ms to 3.1 ms (p50) and from 7.0 ms
+    to 4.1 ms (p99), old and new code run one after the other on the same
+    laptop. Larger payloads are 2.4 to 2.6 times faster. Every detection,
+    redaction and mask is exactly the same as before.
+
+### Numbers
+
+`bench/run_latency.py` on the last commit before round 4, then on round 4,
+back to back. Times in ms, cache cleared before every call as in round 2.
+
+| size | operation | p50 before | p50 after | p99 before | p99 after |
+|---|---|---:|---:|---:|---:|
+| 100 B | detect_mapping | 1.79 | 1.16 | 2.09 | 1.27 |
+| 100 B | redact_payload | 1.84 | 1.14 | 2.17 | 1.37 |
+| 100 B | **wrapped tool** | **2.21** | **1.39** | **2.73** | **1.57** |
+| 1 KB | detect_mapping | 4.27 | 2.35 | 5.03 | 2.62 |
+| 1 KB | detect_text | 10.6 | 7.8 | 12.2 | 8.4 |
+| 1 KB | redact_payload | 5.26 | 2.43 | 5.69 | 2.69 |
+| 1 KB | **wrapped tool** | **6.58** | **3.10** | **7.03** | **4.15** |
+| 1 KB | wrapped, same payload again | 1.01 | 0.51 | 1.07 | 0.54 |
+| 10 KB | detect_mapping | 31.6 | 10.9 | 46.8 | 11.8 |
+| 10 KB | **wrapped tool** | **42.1** | **17.4** | **74.0** | **19.1** |
+| 100 KB | detect_mapping | 258 | 95 | 317 | 131 |
+| 100 KB | **wrapped tool** | **406** | **155** | **412** | **175** |
+
+The full tables are in `bench/results/latency_before_round4.md` and
+`bench/results/latency.md`.
+
+### This laptop slows down in long runs
+
+The benchmark laptop (Intel i5-1235U) runs at about 4.2 GHz for the first
+30 seconds of full load, then drops to about 3 GHz. `run_latency.py` gets
+to the 1 KB rows after more than a minute, so its numbers are for the
+slower clock. The 1 KB wrapped call timed on its own for 70 seconds, as
+the median of each 10-second window:
+
+| seconds | 0-10 | 10-20 | 20-30 | 30-40 | 40-50 | 50-60 | 60-70 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| p50 ms | 2.70 | 2.71 | 2.75 | 2.84 | 3.46 | 3.60 | 3.46 |
+
+So at full clock the call takes about 2.7 ms (the old code: about 5.7 ms).
+Earlier rounds were measured the same way and include the same slowdown.
+
+### What changed
+
+1. **spaCy runs one step fewer.** The small English model has a shared
+   word encoder (`tok2vec`) that only its tagger and parser use; its NER
+   step has an encoder of its own. Taintward already switched the tagger
+   and parser off but still ran the shared encoder, for nothing. It is now
+   skipped when no step that runs uses it (spaCy lists this in
+   `listening_components`, so a model whose NER does use it keeps it).
+2. **Regex rules skip values they cannot match.** Most rules can only match
+   text with a digit in it (SSN, card numbers, IBANs, dates, US phone numbers),
+   the email rule needs an `@`, and the IP rule a digit or a `:`.
+   `taintward/sdk/_regex_need.py` works this out from each regex itself,
+   and the rule then scans only the values that have that character. A
+   regex it cannot fully read counts as "needs nothing" and runs on every
+   value, as before.
+3. **Key-based rules skip values with no digit.** 7 of the 9 rules that
+   also look at the JSON key (plain SSN, spaced digits, US and European
+   street addresses, national ids, ids after an id word, phone numbers)
+   can only fire on a value with a digit, so a name or a plan name skips
+   them.
+4. **Repeated values go through the regex rules once.** A list of rows
+   repeats its keys, and often its values ("pro", "active"). Each distinct
+   value (with its key) is checked once per call and the copies reuse the
+   answer. spaCy still reads every copy: its answer for a name can depend
+   on the values next to it, so merging the copies would change results.
+   This is also why 10 KB and 100 KB, which repeat names, gain less than
+   they would otherwise.
+5. **Less work per value.** The redaction and masking walks check for the
+   common types (str, list, dict) first, the redactor no longer runs an
+   `import` statement for every value, and the per-call scope looks a
+   value up directly instead of hashing it first.
+
+### Same results
+
+* A dump of every detection, redaction and mask on the synthetic set, the
+  four latency payloads, 1,500 ai4privacy texts and 150 gretel texts, with
+  and without the cache (6,105 results), is byte for byte the same as with
+  the old code.
+* `run_detection.py` and `run_external.py`: all 1,237 scores are the same.
+* `tests/test_detect_speed.py` checks each shortcut against the full
+  version, and each shortcut was broken on purpose to check that a test
+  there fails.
+
+### What is left
+
+At full clock, spaCy reading the 8 names in the 1 KB payload takes about
+1.2 ms of the 2.7 ms. That part only gets shorter with a smaller model or
+fewer names sent to it, and both would change the results. The rest is
+spread over the regex rules, the key-based rules, walking the payload twice
+(the input and the tool's output) and writing the span.
+
+## Round 5: big payloads and async agents
+
+!!! abstract "In short"
+
+    A 1 MB payload takes 1.5 s instead of 4.7 s, and the time now grows in
+    a straight line with size. An async tool no longer stops the event loop
+    while its payload is scanned: the longest stop for 1 MB went from 4 s
+    to about 50 ms. Results are the same as before.
+
+### Numbers
+
+One wrapped call (external sink) on fresh rows of customer data, the cache
+cleared first. Old code is the last commit before round 4; each size ran
+old then new, back to back. Median of 3 to 9 calls.
+
+| payload | old | new | |
+|---|---:|---:|---:|
+| 1 KB | 6.1 ms | 3.4 ms | 1.8x |
+| 10 KB | 34.5 ms | 14.4 ms | 2.4x |
+| 100 KB | 331 ms | 154 ms | 2.2x |
+| 1 MB | 4.7 s | 1.5 s | 3.2x |
+| 5 MB | 23.5 s | 7.3 s | 3.2x |
+
+An `async def` tool on the same rows, with another task that wakes every
+millisecond and records the longest time it had to wait:
+
+| payload | old: longest wait | new: longest wait |
+|---|---:|---:|
+| 94 KB | 264 ms | 9 ms |
+| 986 KB | 4,054 ms | 52 ms |
+
+### What changed
+
+1. **One memo per wrapped call.** The tool's output used to be detected
+   again whenever the payload had more distinct values than the detection
+   cache holds (4,096): by the time the output was checked, the input's
+   values had been pushed out of the cache. A wrapped call now keeps what
+   its input held until the call ends, so an output that repeats its input
+   costs one lookup per value. This is why the old code grew faster than
+   the payload above 100 KB.
+2. **spaCy reads big batches on 2 threads.** spaCy gives each document the
+   same answer whatever other documents share its batch (checked on 88
+   documents of the multilingual outside data), so splitting the work does
+   not change the result. Its heavy maths runs outside the GIL, so 2
+   threads take about 0.6 of the time. More threads gave nothing more on
+   this laptop. `TAINTWARD_NER_THREADS` sets the number; `1` turns it off.
+3. **Async tools scan big payloads in a worker thread.** The wrapper's
+   input step (detect, redact) and output step (detect, mask) only do
+   computation, so for an `async def` tool with a payload over about 8 KB
+   they run in the event loop's thread pool. The parts that touch the
+   caller's context (the span, the taint carried to the next call) stay on
+   the loop. Below 8 KB the thread hop would cost more than it saves.
+4. **Fewer steps per value.** The key context is worked out once per key
+   per call, the memo and the cache are checked in one place, and
+   rebuilding a dict skips the rename step when no key changed.
+
+### Threads and processes
+
+`loadtest/sdk_throughput.py --fresh` sends values the SDK has not seen on
+every call. One process does about 1,200 sensitive calls/s with one
+thread, but with 8 threads only about 600: detection is Python code, and
+Python runs one thread at a time per process. On this laptop most of the
+loss comes from the operating system moving the busy thread between
+cores, often onto the slower efficiency cores (pinned to one core, 8
+threads keep 90% of the one-thread rate). 8 processes do about 3,400
+calls/s. So scale with processes; see [Scaling](scaling.md).
+
+### Same results
+
+* A second comparison runs big payloads through the real wrapper, for
+  external and log sinks: 1 KB, 100 KB and 1 MB of rows, 600 ai4privacy
+  texts, 60 gretel texts, and names mixed with texts. What the span
+  stores (masked input and output, taint, flags) is the same as with the
+  old code, with 1 or 4 spaCy threads. Only two ids that are random on
+  every run differ.
+* The dump of 6,105 results from round 4 is still byte for byte the same.
+* `tests/test_scale.py` covers each change, and each one was broken on
+  purpose to check that a test fails.
+
+### What is left
+
+One process uses one core for the Python part of detection. About 40% of
+a big call is Python walking the payload (finding values, the redaction and
+masking walks), which no worker thread can share. Worker processes for one
+huge payload could split the rest, but that would make it at most about 1.5
+to 2 times faster, so it is not done. Many calls at once already scale
+with processes.
+
 ## Regression guard
 
 * The CI job `detection-bench` (GitHub) downloads the two outside
@@ -524,3 +717,15 @@ both took 2.6 to 3.4 ms.
   to change the bound.
 * `tests/test_detect_fast.py` covers each new rule, the ignored types, the
   cache, the per-call scope and offset mapping.
+* `tests/test_detect_speed.py` covers the round 4 shortcuts: it fails when a
+  rule marked as needing a digit, `@` or `:` finds something without one,
+  when a key-based rule marked as digit-only fires on a value with no
+  digit (also on random text), when spaCy stops getting every copy of a
+  repeated value, or when the shared encoder is skipped for a model whose
+  NER uses it.
+* `tests/test_scale.py` covers round 5: it fails when an async tool with a
+  big payload is scanned on the event loop (or a small one is not), when
+  async and sync tools store different things, when fail closed lets an
+  async tool through, when a wrapped call's output detects its input again,
+  when the memo outlives the call, or when spaCy's threads change the
+  result or its order.
