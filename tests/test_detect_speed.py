@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import string
+import sys
 from pathlib import Path
 
 import pytest
@@ -42,8 +43,22 @@ def _no_digits(s: str) -> str:
     return "".join(ch for ch in s if not ch.isdecimal())
 
 
+def _dataset_texts() -> list[str]:
+    """The benchmark texts: bench/data/detection.jsonl when it was made
+    (it is not in git), else the same 420 texts built in memory."""
+    if DATASET.exists():
+        return [json.loads(line)["text"] for line in DATASET.read_text().splitlines()
+                if line.strip()]
+    sys.path.insert(0, str(ROOT / "bench"))
+    try:
+        import make_dataset
+    finally:
+        sys.path.remove(str(ROOT / "bench"))
+    return [ex["text"] for ex in make_dataset.build(1337)]
+
+
 def _texts() -> list[str]:
-    texts = [json.loads(line)["text"] for line in DATASET.read_text().splitlines() if line.strip()]
+    texts = _dataset_texts()
     texts += [
         "SSN 536-22-8491, phone +49 30 1234567, Musterstraße 12, 10115 Berlin",
         "Aadhaar: 2345 6789 0124, PAN ABCDE1234F, codice fiscale RSSMRA85T10A562S",
