@@ -1,5 +1,11 @@
 # Configuration and environment variables
 
+!!! abstract "In short"
+
+    Every setting in one place. Most of them are environment variables. The
+    rest are `tw.init()` arguments, the gateway YAML file, or the collector and
+    Helm values. Use the search box (or your browser's find) to jump to a name.
+
 Taintward is configured in four places:
 
 1. environment variables (this page), read by the SDK, the gateway, the

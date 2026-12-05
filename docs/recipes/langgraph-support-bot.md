@@ -1,14 +1,32 @@
 # Protect a LangGraph support bot
 
-**Goal:** a customer support agent built with LangGraph (or LangChain's
-`create_agent`) looks up customers, writes notes in your CRM and opens
-tickets in an outside helpdesk. Customer names, emails, card numbers and SSNs
-must not reach the LLM provider or the helpdesk in raw form, and the bot must
-still work.
+!!! abstract "In short"
 
-**Time:** about 20 minutes. **You need:** Python 3.11+, an agent that uses
-LangChain tools, and (for the spans) the quickstart Docker stack or any OTLP
-endpoint.
+    **Goal:** a support agent built with LangGraph (or LangChain's
+    `create_agent`) looks up customers, writes notes in your CRM and opens
+    tickets in an outside helpdesk. Names, emails, card numbers and SSNs must
+    not reach the LLM provider or the helpdesk in raw form, and the bot must
+    still work.
+
+    **Time:** about 20 minutes. **You need:** Python 3.11+, an agent that
+    uses LangChain tools, and an OTLP endpoint for the spans (the quickstart
+    Docker stack works).
+
+```mermaid
+flowchart LR
+    B["support bot<br/>+ Taintward"]:::tw -->|placeholders| M["chat model<br/>llm, us"]:::llm
+    B -->|"tokens, email raw (allow)"| C["lookup_customer<br/>customer DB, internal"]:::internal
+    B -->|"tokens, customer_email raw (allow)"| N["save_note<br/>CRM, internal"]:::internal
+    B -->|"[PII] masks"| T["create_ticket<br/>helpdesk, external, us"]:::external
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+    classDef internal fill:#10261d,stroke:#4aa884,color:#ece6d6
+    classDef llm fill:#1c1a2c,stroke:#9a8ed0,color:#ece6d6
+    classDef external fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef bad fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef ok fill:#10261d,stroke:#4aa884,color:#ece6d6
+```
 
 ## 1. Install
 

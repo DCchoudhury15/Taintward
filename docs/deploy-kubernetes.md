@@ -1,18 +1,40 @@
 # Deploy on Kubernetes
 
-This guide installs Taintward on a Kubernetes cluster with the Helm chart in
-`deploy/helm/taintward`. You get:
+!!! abstract "In short"
 
-* the **policy collector**: an OTLP endpoint for your agents. It runs the
-  Rego policy on every span, marks violations, removes raw PII and secrets,
-  and sends the result to your trace backend (SigNoz, Jaeger, Tempo, or any
-  OTLP backend). It has an HPA, a PodDisruptionBudget and health probes.
-* optionally the **routing tier**: a small collector in front of the policy
+    One Helm chart, `deploy/helm/taintward`, installs the policy collector in
+    your cluster. Your agents send their spans to it, and it sends checked,
+    masked spans on to your trace backend. You can also turn on a routing
+    tier, the MCP gateway and the control plane. Nothing needs to be built:
+    the images and the chart are published with each release.
+
+```mermaid
+flowchart LR
+    AG["your agents<br/>+ SDK"]:::plain -->|"OTLP<br/>:4319 or :4317"| C["taintward-collector<br/>2 or more pods<br/>HPA + PDB"]:::tw
+    MC["MCP clients"]:::plain --> GW["MCP gateway<br/>(optional)"]:::tw
+    GW -->|spans| C
+    C -->|masked spans| BE[("SigNoz, Jaeger,<br/>Tempo")]:::log
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+```
+
+The full layout with the routing tier is on [Scaling](scaling.md#the-layout).
+
+What you get:
+
+- **The policy collector**, always. It is an OTLP endpoint for your agents.
+  It runs the Rego policy on every span, marks violations, removes raw PII
+  and secrets, and sends the result to your trace backend (SigNoz, Jaeger,
+  Tempo, or any OTLP backend). It comes with an HPA (it scales with load), a
+  PodDisruptionBudget (it keeps pods up during node maintenance) and health
+  probes.
+- **The routing tier**, optional. A small collector in front of the policy
   tier that sends all spans of one trace to the same policy pod.
-* optionally the **MCP gateway**: the Taintward gateway over HTTP, with an
-  HPA and a shared Redis for sessions.
+- **The MCP gateway**, optional. The Taintward gateway over HTTP, with an HPA
+  and a shared Redis for sessions.
 
-How to size it is in [scaling.md](scaling.md).
+How to size it is in [Scaling](scaling.md).
 
 ## What you need
 

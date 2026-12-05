@@ -1,5 +1,10 @@
 # Phase 3: the Rego policy processor (collector-side decide + redact)
 
+!!! note "Design note"
+
+    This page records how this part was first built and tested. Some details
+    have changed since. For current behaviour, read [Policy collector](guides/collector.md).
+
 **Status:** done (local, 2026-09-04). Verified end-to-end in SigNoz and with Go unit tests.
 
 AgentRaft judges "strictly necessary" (D_nec) with a 3-LLM voting committee

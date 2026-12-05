@@ -1,8 +1,30 @@
 # Redaction crypto: FF1, the token vault, and keys
 
-This page explains how the reversible tokens for internal sinks are made,
-where the token mapping is stored, and how to configure keys. It replaces the
-old FF3 setup that Phase 4 first shipped with (see
+!!! abstract "In short"
+
+    A token for an `internal` destination is made with FF1, a standard way
+    to encrypt a value into another value of the same shape. The token and
+    the original value are kept in a vault, with the original encrypted.
+    The key holder can turn a token back into the value. This page explains
+    how a token is made, where the mapping is stored, and how to set keys.
+
+```mermaid
+flowchart LR
+    V["234-12-1234"]:::plain --> F["FF1 with the FPE key<br/>(shape kept: ddd-dd-dddd)"]:::tw
+    F --> T["281-06-6172"]:::internal
+    T --> D["internal destination"]:::internal
+    F -.->|"token -> original,<br/>sealed with the vault key"| VA[("vault<br/>memory, SQLite,<br/>Postgres, Redis")]:::log
+    VA -.->|"reverse(token)<br/>key holder only"| V
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+    classDef internal fill:#10261d,stroke:#4aa884,color:#ece6d6
+    classDef llm fill:#1c1a2c,stroke:#9a8ed0,color:#ece6d6
+    classDef external fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef rag fill:#122230,stroke:#6a9cc0,color:#ece6d6
+```
+
+This page replaces the old FF3 setup that Phase 4 first shipped with (see
 [phase4-redaction.md](phase4-redaction.md)).
 
 ## What changed and why

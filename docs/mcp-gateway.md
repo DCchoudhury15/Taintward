@@ -1,53 +1,88 @@
 # MCP gateway
 
-The Taintward MCP gateway sits between an MCP client (the agent) and one or
-more MCP servers. The agent talks to the gateway as if it were the real
-server. The gateway checks every tool call against the Taintward policy and
-then forwards it. The agent code does not change.
+!!! abstract "In short"
 
-```
-agent (MCP client)  --stdio or HTTP-->  python -m taintward.gateway  --stdio or HTTP-->  upstream MCP server(s)
+    The gateway is a proxy for MCP tool servers. Your agent talks to it as if
+    it were the real server. On every tool call it scans the arguments, runs
+    the policy, and then redacts, blocks or only records the call before
+    passing it on. You change one entry in your MCP client config and no
+    agent code.
+
+```mermaid
+flowchart LR
+    A["Agent<br/>(MCP client)"]:::plain <-->|"stdio or HTTP"| G["taintward gateway<br/>scan, decide,<br/>redact or block"]:::tw
+    G <-->|"stdio or HTTP"| U1["MCP server A"]:::external
+    G <--> U2["MCP server B"]:::internal
+    G -.->|spans| C[("trace backend")]:::log
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef internal fill:#10261d,stroke:#4aa884,color:#ece6d6
+    classDef external fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
 ```
 
 The gateway can serve its clients in two ways:
 
-- **stdio** (default): the client starts the gateway as a local command.
+- **stdio** (the default): the client starts the gateway as a local command.
   One process is one session.
 - **streamable HTTP** (`--listen HOST:PORT`): the gateway runs as a network
-  service, and you can run several replicas behind a load balancer. See
+  service, and you can run several copies behind a load balancer. See
   [Serving over HTTP](#serving-over-http).
 
 ## What it does on each tool call
 
-1. Looks up the tool in the config to get its destination (`internal`,
+<div class="tw-steps" markdown>
+
+1. **Look up the tool** in the config to get its destination (`internal`,
    `external`, `llm`, `log`, `rag`), jurisdiction and mode.
-2. Scans the arguments for PII and secrets (`taintward/sdk/detect.py`: Presidio plus
-   the secret regexes).
-3. Updates the session taint. Once any argument or result in this session
-   was sensitive, every later call in the session counts as tainted. This
-   is the gateway version of the SDK's baggage chain taint: the agent has
-   seen sensitive data, so anything it sends next may carry it. The taint
-   lives in a session store (memory, or Redis for several replicas).
-4. Runs the policy. The rules are the ones in
+2. **Scan the arguments** for PII and secrets (`taintward/sdk/detect.py`:
+   Presidio plus the secret patterns).
+3. **Update the session label.** Once any argument or result in this session
+   was sensitive, every later call in the session counts as tainted. The
+   agent has seen sensitive data, so anything it sends next may carry it.
+   This is the gateway's version of the SDK's run label. It is kept in a
+   session store: memory, or Redis when you run several copies.
+4. **Run the policy.** The rules are the ones in
    `collector/policy/pii_egress.rego`:
-   - `pii_egress`: tainted data going to an `external`, `llm` or `log` tool.
-   - `transfer`: PII going to a tool in a non adequate jurisdiction (`us`).
-5. Acts on the mode:
-   - `redact`: sensitive argument values are replaced before the call is
-     forwarded. `internal` tools get a reversible format preserving token;
-     every other destination gets a `[PII]` / `[SECRET]` mask
-     (`taintward/sdk/redact.py`, the same as the SDK).
-   - `block`: like `redact`, but if the policy finds a violation the call
-     is not forwarded and the agent gets an MCP error (JSON-RPC code
-     `-32001`, the violations are in the error `data`).
-   - `audit`: raw arguments are forwarded unchanged and the violation is
-     only recorded (same idea as `TAINTWARD_DRY_RUN`). Use it to see what
-     would be flagged before you turn enforcement on.
-6. Scans the result. Sensitive results taint the session. With
-   `redact_results: true` (the default) sensitive values in the result are
+    - `pii_egress`: tainted data going to an `external`, `llm` or `log` tool;
+    - `transfer`: PII going to a tool in a non-adequate jurisdiction (`us`).
+5. **Act on the mode** (see the diagram below).
+6. **Scan the result.** A sensitive result taints the session. With
+   `redact_results: true` (the default), sensitive values in the result are
    masked before the agent sees them, because the result goes into the
-   model context.
-7. Emits one OpenTelemetry span per call, named `taintward.gateway <tool>`.
+   model's context.
+7. **Write one span** per call, named `taintward.gateway <tool>`.
+
+</div>
+
+### The three modes
+
+```mermaid
+%%{init: {"sequence": {"mirrorActors": false, "actorMargin": 60, "messageFontSize": 16, "actorFontSize": 16}}}%%
+sequenceDiagram
+    participant A as Agent
+    participant G as Gateway
+    participant U as MCP server
+    A->>G: send_email(to, body with an SSN)
+    alt mode: redact (default)
+        G->>U: send_email(to, body with [PII])
+        U-->>G: result
+        G-->>A: result, sensitive values masked
+    else mode: block, and the policy finds a violation
+        G-->>A: MCP error -32001 with the violations
+    else mode: audit
+        G->>U: send_email(to, body with the raw SSN)
+        U-->>G: result
+        G-->>A: result
+        Note over G: violation recorded only
+    end
+```
+
+| mode | what is forwarded | when to use it |
+|---|---|---|
+| `redact` | sensitive argument values are replaced first: `internal` tools get a reversible token, every other destination gets a `[PII]` or `[SECRET]` mask (`taintward/sdk/redact.py`, the same as the SDK) | the normal choice |
+| `block` | like `redact`, but if the policy finds a violation the call is **not** forwarded; the agent gets an MCP error (JSON-RPC code `-32001`, with the violations in the error `data`) | tools that must never get sensitive data |
+| `audit` | raw arguments, unchanged; the violation is only recorded (same idea as `TAINTWARD_DRY_RUN`) | before you turn enforcement on, to see what would be flagged |
 
 ## Quick start
 
@@ -106,8 +141,8 @@ Then point the client at the gateway instead:
 }
 ```
 
-This works the same in Claude Desktop, Cursor, or any other client that
-starts MCP servers as local commands. The tools keep the same names and
+This works the same in any MCP client that starts servers as local
+commands, such as Cursor or a desktop chat app. The tools keep the same names and
 input schemas, so the agent and its prompts do not need any change.
 
 To send spans to SigNoz (or any OTLP/HTTP collector), add

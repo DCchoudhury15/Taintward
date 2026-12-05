@@ -1,5 +1,11 @@
 # Threat model
 
+!!! abstract "In short"
+
+    What Taintward protects, from whom, and where it stops. Every claim points
+    to the code that does it and the test that checks it. Anything missing or
+    weaker than it may look is listed under [Gaps](#gaps) at the end.
+
 This page says what Taintward protects, from whom, and where it stops. Every
 claim points to the code that does it and the test that checks it. Where a
 protection is missing or weaker than it may look, it is listed under
@@ -79,6 +85,11 @@ flowchart LR
     KEYS -.-> EV
     OPS -.-> KEYS
     OPS -.-> OBS
+    style TB1 fill:#0d1412,stroke:#2c3d36,color:#9aa69f
+    style TB2 fill:#0d1412,stroke:#2c3d36,color:#9aa69f
+    style TB3 fill:#0d1412,stroke:#2c3d36,color:#9aa69f
+    style TB4 fill:#0d1412,stroke:#2c3d36,color:#9aa69f
+    style OUT fill:#0d1412,stroke:#2c3d36,color:#9aa69f
 ```
 
 Trust levels, from most to least trusted:

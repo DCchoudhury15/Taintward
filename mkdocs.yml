@@ -20,45 +20,56 @@ site_dir: build/docs-site
 # Helper code for the build itself, not pages.
 exclude_docs: |
   _hooks/
+  _includes/
 
 hooks:
   - docs/_hooks/repo_links.py
 
 theme:
   name: material
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
   font:
-    text: Space Grotesk
-    code: Space Mono
+    text: Archivo
+    code: IBM Plex Mono
   palette:
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
+    # Dark first: it is the default for every visitor.
+    - scheme: slate
       primary: custom
       accent: custom
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
+    - scheme: default
       primary: custom
       accent: custom
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
   features:
+    - navigation.tabs
     - navigation.sections
+    - navigation.path
     - navigation.top
     - navigation.footer
     - navigation.indexes
+    - navigation.instant
+    - navigation.instant.progress
     - search.suggest
     - search.highlight
     - content.code.copy
     - content.action.edit
+    - content.tooltips
+    - content.tabs.link
     - toc.follow
   icon:
     repo: fontawesome/brands/github
 
 extra_css:
   - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/taintward.js
 
 plugins:
   - search
@@ -81,6 +92,7 @@ plugins:
             heading_level: 3
 
 markdown_extensions:
+  - abbr
   - admonition
   - attr_list
   - def_list
@@ -97,6 +109,8 @@ markdown_extensions:
       # Lets docs/changelog.md and friends include files from the repo root.
       base_path: ["."]
       check_paths: true
+      # Hover help for short terms (PII, MCP, OTLP, ...) on every page.
+      auto_append: ["docs/_includes/terms.md"]
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
@@ -117,23 +131,28 @@ nav:
   - Home: index.md
   - Quickstart: quickstart.md
   - Concepts:
+      - concepts/index.md
       - Destinations: concepts/destinations.md
       - Taint and runs: concepts/taint-and-runs.md
       - Placeholders, tokens and masks: concepts/redaction.md
       - Policy: concepts/policy.md
       - Evidence: concepts/evidence.md
   - Guides:
-      - SDK integrations: integrations.md
-      - MCP gateway: mcp-gateway.md
-      - Policy collector: guides/collector.md
-      - Kubernetes and Helm: deploy-kubernetes.md
-      - Compliance report and evidence log: evidence-report.md
-      - Compliance mappings: compliance.md
-      - Offline data over-exposure audit: audit.md
-      - Control plane and tenants: control-plane.md
-      - Redaction crypto and the vault: redaction-crypto.md
-      - Key management and rotation: key-management.md
-      - Scaling: scaling.md
+      - Add it to your agent:
+          - SDK integrations: integrations.md
+          - MCP gateway: mcp-gateway.md
+          - Policy collector: guides/collector.md
+      - Run it:
+          - Kubernetes and Helm: deploy-kubernetes.md
+          - Control plane and tenants: control-plane.md
+          - Scaling: scaling.md
+      - Prove it:
+          - Compliance report and evidence log: evidence-report.md
+          - Compliance mappings: compliance.md
+          - Offline data over-exposure audit: audit.md
+      - Keys and crypto:
+          - Redaction crypto and the vault: redaction-crypto.md
+          - Key management and rotation: key-management.md
   - Recipes:
       - recipes/index.md
       - Protect a LangGraph support bot: recipes/langgraph-support-bot.md
@@ -142,26 +161,28 @@ nav:
       - Send traces to SigNoz, Tempo or Jaeger: recipes/trace-backends.md
       - Monthly report for a security review: recipes/monthly-report.md
   - Reference:
+      - Glossary: reference/glossary.md
       - Configuration and environment variables: reference/configuration.md
       - Span attributes: reference/span-attributes.md
       - Command line: reference/cli.md
       - Python API: reference/python-api.md
-  - Operations:
-      - Upgrade guide: operations/upgrade.md
-      - Stability and versioning: operations/versioning.md
-      - Releasing: releasing.md
-  - Security:
-      - Threat model: threat-model.md
-      - Reporting a vulnerability: security.md
-  - Benchmarks:
-      - Detection benchmark: benchmark.md
-      - Placeholder evaluation: placeholders-eval.md
-  - Background:
-      - AgentRaft mapping: agentraft-mapping.md
-      - "Spike: taint across an LLM hop": spike-llm-hop.md
-      - "Phase 3: policy collector": phase3-collector.md
-      - "Phase 4: redaction": phase4-redaction.md
-      - "Phase 5: evidence": phase5-evidence.md
-      - "Phase 6: fix suggester": phase6-recover.md
-  - Changelog: changelog.md
-  - Contributing: contributing.md
+  - Project:
+      - Operations:
+          - Upgrade guide: operations/upgrade.md
+          - Stability and versioning: operations/versioning.md
+          - Releasing: releasing.md
+      - Security:
+          - Threat model: threat-model.md
+          - Reporting a vulnerability: security.md
+      - Benchmarks:
+          - Detection benchmark: benchmark.md
+          - Placeholder evaluation: placeholders-eval.md
+      - Design notes:
+          - AgentRaft mapping: agentraft-mapping.md
+          - "Spike: taint across an LLM hop": spike-llm-hop.md
+          - "Phase 3: policy collector": phase3-collector.md
+          - "Phase 4: redaction": phase4-redaction.md
+          - "Phase 5: evidence": phase5-evidence.md
+          - "Phase 6: fix suggester": phase6-recover.md
+      - Changelog: changelog.md
+      - Contributing: contributing.md

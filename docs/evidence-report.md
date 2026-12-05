@@ -1,12 +1,26 @@
 # Evidence report
 
-A customer asks: "Do you send our customers' personal data to LLM providers?
-Prove it." The evidence report is the document you attach. It is one HTML
-file built from the spans Taintward records, for a time window you choose.
-It prints to PDF from any browser.
+!!! abstract "In short"
 
-A sample, made from the quickstart demo (three runs of the HR bot), is in
-[`sample-report.html`](sample-report.html).
+    A customer asks: "Do you send our customers' personal data to LLM
+    providers? Prove it." The evidence report is the document you attach.
+    It is one HTML file, built from the spans Taintward records, for a time
+    window you choose. It prints to PDF from any browser. A sample made from
+    the quickstart demo (three runs of the HR bot) is in
+    [`sample-report.html`](sample-report.html).
+
+```mermaid
+flowchart LR
+    J[("Jaeger")]:::log --> R
+    K[("SigNoz<br/>ClickHouse")]:::log --> R
+    F[("OTLP JSON files<br/>from the collector")]:::log --> R
+    E["evidence log<br/>+ public key<br/>(optional)"]:::plain -.-> R
+    R["taintward-report<br/>reads spans for<br/>a time window"]:::tw --> C["raw value check<br/>on every llm, external,<br/>log and rag call"]:::tw
+    C --> H["report.html<br/>or JSON"]:::plain
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+```
 
 ## Generate it
 

@@ -1,5 +1,10 @@
 # Phase 5: record, lineage, blast-radius, SLO, and tamper-evident evidence
 
+!!! note "Design note"
+
+    This page records how this part was first built and tested. Some details
+    have changed since. For current behaviour, read [Evidence](concepts/evidence.md).
+
 **Status:** done (local, 2026-09-04). Verified with real collector violations
 from SigNoz plus 8 unit tests.
 

@@ -1,5 +1,11 @@
 # Benchmark: detection quality and runtime overhead
 
+!!! abstract "In short"
+
+    How much sensitive data detection finds, how often it raises a false alarm,
+    and how much time it adds to each tool call. All numbers can be re-run from
+    the `bench/` folder. Start with the [Summary](#summary).
+
 This page gives the numbers behind Taintward's detection step (`taintward/sdk/detect.py`):
 how much sensitive data it finds, how often it raises a false alarm, and how
 much time it adds to every tool call. Everything here can be re-run from the

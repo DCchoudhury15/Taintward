@@ -1,16 +1,24 @@
 # Send traces to SigNoz, Grafana Tempo or Jaeger
 
-**Goal:** get Taintward spans into the trace backend you already run, with
-the policy collector in between so raw values never reach the backend's
-storage.
+!!! abstract "In short"
 
-Taintward speaks plain OTLP, so any OTLP backend works. There are two hops
-to configure:
+    **Goal:** get Taintward spans into the trace backend you already run,
+    with the policy collector in between, so raw values never reach the
+    backend's storage. Taintward speaks plain OTLP, so any OTLP backend
+    works. There are two hops to set up.
 
 ```mermaid
 flowchart LR
-    A["agent (SDK)<br/>or MCP gateway"] -->|"hop 1: OTLP/HTTP<br/>:4319/v1/traces"| C["taintward-collector"]
-    C -->|"hop 2: OTLP gRPC :4317<br/>or OTLP/HTTP :4318"| B[("SigNoz / Tempo / Jaeger")]
+    A["agent (SDK)<br/>or MCP gateway"]:::plain -->|"hop 1: OTLP/HTTP<br/>:4319/v1/traces"| C["taintward-collector"]:::tw
+    C -->|"hop 2: OTLP gRPC :4317<br/>or OTLP/HTTP :4318"| B[("SigNoz, Tempo<br/>or Jaeger")]:::log
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+    classDef internal fill:#10261d,stroke:#4aa884,color:#ece6d6
+    classDef llm fill:#1c1a2c,stroke:#9a8ed0,color:#ece6d6
+    classDef external fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef bad fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef ok fill:#10261d,stroke:#4aa884,color:#ece6d6
 ```
 
 ## Hop 1: agent to collector

@@ -1,23 +1,51 @@
 # Offline data over-exposure audit
 
-The audit answers two questions about an agent before and after it runs:
+!!! abstract "In short"
+
+    The audit looks at your agent's tools and asks two questions. Which
+    paths **could** carry sensitive data from a tool that reads it to a tool
+    that sends data out? And which of those paths **really ran**, and what
+    happened? A path that never ran is not safe, only untested, so the audit
+    can also write a test prompt for each one.
+
+```mermaid
+flowchart LR
+    subgraph inp["inputs"]
+        T["tool definitions<br/>+ destination map"]:::plain
+        S[("recorded spans")]:::log
+    end
+    T --> G["graph: this tool's output<br/>can become that tool's input"]:::tw
+    G --> P["possible paths<br/>source to sink"]:::tw
+    S --> O["paths that ran,<br/>with the outcome of<br/>every sink call"]:::tw
+    P --> O
+    P --> Q["test prompts for<br/>paths that never ran"]:::plain
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+    classDef internal fill:#10261d,stroke:#4aa884,color:#ece6d6
+    classDef llm fill:#1c1a2c,stroke:#9a8ed0,color:#ece6d6
+    classDef external fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef rag fill:#122230,stroke:#6a9cc0,color:#ece6d6
+    style inp fill:#0d1412,stroke:#2c3d36,color:#9aa69f
+```
+
+<div class="tw-steps" markdown>
 
 1. **By which paths could sensitive data reach an outside destination?**
    From your tool definitions and destination map, Taintward builds a graph
-   of "this tool's output can become that tool's input" and lists every
-   path from a tool that returns sensitive data (a source) to a tool that
-   sends data out (a sink: `external`, `llm`, `log` or `rag`).
+   of "this tool's output can become that tool's input". It lists every path
+   from a tool that returns sensitive data (a **source**) to a tool that
+   sends data out (a **sink**: `external`, `llm`, `log` or `rag`).
 2. **Which of those paths really ran, and what happened?** From recorded
-   spans: a run in which the source returned sensitive data and the sink
-   was called later, with the outcome of every such sink call (redacted,
-   blocked, audit only). A sink called twice in one run counts as two
-   calls, so one call in audit-only mode is not hidden by another one.
+   spans: a run in which the source returned sensitive data and the sink was
+   called later. It shows the outcome of every such sink call (redacted,
+   blocked, audit only). A sink called twice in one run counts as two calls,
+   so one call in audit-only mode is not hidden by another one.
 
-A path that never ran is not safe, only untested. The audit can write a
-test prompt for each of them, to run against your agent with Taintward on.
+</div>
 
 This is AgentRaft's function call graph and prompt synthesis
-([mapping](agentraft-mapping.md)) without the LLM: everything is decided by
+([mapping](agentraft-mapping.md)) without the LLM. Everything is decided by
 rules, so the same input always gives the same result.
 
 ## Run it

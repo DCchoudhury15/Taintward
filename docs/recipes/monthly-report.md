@@ -1,13 +1,33 @@
 # Generate the monthly report for a customer security review
 
-**Goal:** a customer's security team asks, every month or once a year, "do
-you send our customers' personal data to LLM providers or other third
-parties?". You send them a report for the period, and they can check that
-its evidence was not edited after the fact.
+!!! abstract "In short"
 
-**Time:** one hour to set up, then a few minutes each month. **You need:**
-Taintward spans for the whole month (SDK or gateway, with the collector), and
-somewhere to run two scheduled jobs.
+    **Goal:** a customer's security team asks, every month or once a year:
+    "do you send our customers' personal data to LLM providers or other third
+    parties?" You send them a report for the period, and they can check that
+    its evidence was not edited after the fact.
+
+    **Time:** one hour to set up, then a few minutes each month. **You
+    need:** Taintward spans for the whole month (SDK or gateway, with the
+    collector), and somewhere to run two scheduled jobs.
+
+```mermaid
+flowchart LR
+    K["2. make the<br/>signing key once"]:::plain --> R["3. record violations<br/>as they happen<br/>(hourly job)"]:::tw
+    S[("1. a month<br/>of spans")]:::log --> R
+    S --> G["4. generate the<br/>report (monthly job)"]:::tw
+    R --> G
+    G --> C["5. read it,<br/>6. send it"]:::plain
+    C --> V["7. the customer<br/>verifies it with<br/>the public key"]:::ok
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+    classDef internal fill:#10261d,stroke:#4aa884,color:#ece6d6
+    classDef llm fill:#1c1a2c,stroke:#9a8ed0,color:#ece6d6
+    classDef external fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef bad fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef ok fill:#10261d,stroke:#4aa884,color:#ece6d6
+```
 
 ## 1. Make sure a month of spans exists
 

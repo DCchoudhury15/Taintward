@@ -1,5 +1,11 @@
 # Do real models keep placeholders intact?
 
+!!! abstract "In short"
+
+    Placeholders only work if the model writes `<PERSON_1>` back in a form
+    Taintward can find. This page tests that with real models on 47 small agent
+    tasks. All data is fake.
+
 Taintward sends `<PERSON_1>`, `<EMAIL_1>`, `<SSN_1>` to the model instead of the
 real values, and swaps the real values back into the answer and the tool call
 arguments. That only works if the model writes the placeholders back in a form

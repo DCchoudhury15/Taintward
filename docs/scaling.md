@@ -1,8 +1,12 @@
 # Scaling Taintward
 
-This page explains how Taintward is laid out when it has to handle many
-agents, what one pod can do (measured), and how to size a deployment. The
-install steps are in [deploy-kubernetes.md](deploy-kubernetes.md).
+!!! abstract "In short"
+
+    For many agents, run the policy collector as several pods behind an
+    autoscaler. Optionally, put a small routing tier in front, so all spans
+    of one trace go to the same pod. This page shows the layout, what one pod
+    can handle (measured), and how to size a deployment. The install steps
+    are in [Kubernetes and Helm](deploy-kubernetes.md).
 
 ## The layout
 
@@ -32,6 +36,10 @@ flowchart LR
     C["MCP clients"] --> LB["Service /<br/>load balancer"] --> GW
     GW <--> RD[("Redis<br/>session taint")]
     GW -->|OTLP spans| Policy
+    style Agents fill:#0d1412,stroke:#2c3d36,color:#9aa69f
+    style Route fill:#0d1412,stroke:#2c3d36,color:#9aa69f
+    style Policy fill:#0d1412,stroke:#2c3d36,color:#9aa69f
+    style GW fill:#0d1412,stroke:#2c3d36,color:#9aa69f
 ```
 
 There are three parts:

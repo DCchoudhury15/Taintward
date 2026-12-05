@@ -1,29 +1,48 @@
 # Policy collector
 
-The Taintward collector is an OpenTelemetry Collector build with one extra
-processor, `taint_policy`. Put it between your agents and your trace backend.
-On every span it:
+!!! abstract "In short"
 
-1. reads the `taintward.*` attributes the SDK or gateway set,
-2. evaluates the Rego policy (`collector/policy/pii_egress.rego`),
-3. writes the authoritative `taintward.policy.*` attributes,
-4. masks raw PII and secrets that are still anywhere on the span (attributes,
-   span name, status message, events, links), whatever the policy said,
-
-and then passes the span on. Raw values never reach the backend's storage.
+    The collector is a normal OpenTelemetry Collector with one extra step,
+    the `taint_policy` processor. Put it between your agents and your trace
+    backend. It checks every span against the policy, writes the final
+    decision, and removes any raw PII or secret still on the span. Raw values
+    never reach your trace storage.
 
 ```mermaid
 flowchart LR
-    A["agent + SDK<br/>or MCP gateway"] -->|"OTLP/HTTP :4319<br/>OTLP/gRPC :4317"| C["taintward-collector<br/>memory_limiter, taint_policy, batch"]
-    C -->|OTLP/gRPC| B[("SigNoz / Jaeger / Tempo")]
+    A["agent + SDK"]:::plain --> C
+    G["MCP gateway"]:::plain --> C
+    O["other services"]:::plain --> C
+    subgraph C["taintward-collector, ports 4319 and 4317"]
+        direction LR
+        M["memory_limiter"]:::plain --> P["taint_policy<br/>check + mask"]:::tw --> B2["batch"]:::plain
+    end
+    C --> B[("SigNoz, Jaeger<br/>or Tempo")]:::log
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+    style C fill:#0d1412,stroke:#2c3d36,color:#9aa69f
 ```
+
+On every span, `taint_policy` does four things, then passes the span on:
+
+<div class="tw-steps" markdown>
+
+1. It reads the `taintward.*` attributes that the SDK or the gateway set.
+2. It runs the Rego policy (`collector/policy/pii_egress.rego`).
+3. It writes the final `taintward.policy.*` attributes.
+4. It masks raw PII and secrets that are still anywhere on the span
+   (attributes, span name, status message, events, links), whatever the
+   policy said.
+
+</div>
 
 You need it when:
 
-- several services or languages send spans and you want one policy for all
+- several services or languages send spans, and you want one policy for all
   of them;
-- you want spans from code that does not use the SDK (or uses an old
-  version) to be checked and masked before storage;
+- you want spans from code that does not use the SDK (or uses an old version)
+  to be checked and masked before they are stored;
 - you want the collector's decision in the evidence report
   (`decided_by: collector`).
 

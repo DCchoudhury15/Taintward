@@ -1,11 +1,35 @@
-# Framework integrations
+# SDK integrations
 
-`taintward/sdk/integrations/` lets you protect an existing agent without putting
-`@instrument_tool(...)` on every tool. You write one map of tool names to
-destinations, then pass your tools, your model or your LLM client through an
-adapter. The adapters use the same gate as `@instrument_tool`
-(`taintward.sdk.instrumentation.GuardedCall`, which calls `taintward.sdk.detect` and
-`taintward.sdk.redact.redact_payload`), so detection and redaction behave the same.
+!!! abstract "In short"
+
+    You do not have to change each tool. You write **one map** of tool names
+    to destinations, then pass your tools, your model or your LLM client
+    through an adapter (`wrap_..._tools`, `protect_...`). Each wrapped call
+    is scanned, redacted for its destination and recorded as a span. Your
+    agent code stays the same.
+
+## What a wrapped call does
+
+```mermaid
+%%{init: {"sequence": {"mirrorActors": false, "actorMargin": 90, "messageFontSize": 16, "actorFontSize": 16, "noteFontSize": 15}}}%%
+sequenceDiagram
+    participant A as Agent
+    participant T as Taintward gate
+    participant X as Tool or model
+    A->>T: call with real values
+    T->>T: 1. detect PII and secrets
+    T->>X: 2. input redacted for the destination
+    X-->>T: result
+    T->>T: 3. scan the result, update the run label
+    T-->>A: 4. result (model answers get real values back)
+    Note over A,X: one span per call, with values masked
+```
+
+Every adapter goes through the same gate as the `@instrument_tool` decorator
+(`taintward.sdk.instrumentation.GuardedCall`, which calls
+`taintward.sdk.detect` and `taintward.sdk.redact.redact_payload`). So
+detection and redaction behave the same in every framework. The adapters
+live in `taintward/sdk/integrations/`.
 
 ## Install
 

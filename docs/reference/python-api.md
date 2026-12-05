@@ -1,5 +1,12 @@
 # Python API
 
+!!! abstract "In short"
+
+    The public Python names, generated from the source. Start with
+    `import taintward as tw`. Only the names listed as public on
+    [Stability and versioning](../operations/versioning.md#what-is-public-api)
+    are safe to depend on.
+
 Generated from the docstrings in the source. Only the names listed on
 [Stability and versioning](../operations/versioning.md#what-is-public-api) are
 public API; everything else in the package can change in any release.

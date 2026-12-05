@@ -1,7 +1,13 @@
 # Command line
 
-The package installs seven commands. Each one can also be run as a module
-(`python -m ...`), which is handy in a virtualenv that is not on `PATH`.
+!!! abstract "In short"
+
+    Taintward installs seven commands: the gateway, the report, the evidence
+    log, the fix suggester, key management, the offline audit and the control
+    plane. Each can also be run with `python -m`.
+
+Running a command as a module (`python -m ...`) is handy in a virtualenv
+that is not on `PATH`.
 
 | command | module | does |
 |---|---|---|

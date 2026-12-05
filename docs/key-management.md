@@ -1,16 +1,33 @@
 # Key management and rotation
 
-Taintward uses two secret keys:
+!!! abstract "In short"
+
+    Taintward uses two secret keys: the **fpe** key makes reversible tokens,
+    and the **vault** key encrypts the original values in the vault. Each
+    has a **key ring**: one active key for new work, plus older keys that
+    are only used to read what they made. Keys can come from environment
+    variables, a file, HashiCorp Vault, or a cloud KMS, and can be rotated
+    on a schedule.
 
 | purpose | what it does | where it is used |
 |---|---|---|
-| `fpe` | AES key for FF1; makes the reversible tokens for internal sinks | `Redactor` |
-| `vault` | AES-GCM key; seals each original in the vault | `SQLiteVault`, `PostgresVault`, `RedisVault` |
+| `fpe` | AES key for FF1; makes the reversible tokens for `internal` destinations | `Redactor` |
+| `vault` | AES-GCM key; seals each original value in the vault | `SQLiteVault`, `PostgresVault`, `RedisVault` |
 
-Each purpose has a **key ring**: one active key that is used for new work,
-plus older keys that are only used to read what they made. This page shows
-where rings can come from, how to keep keys wrapped by a KMS, and how to
-rotate. How the keys are used is in [Redaction crypto](redaction-crypto.md).
+Rotating the vault key takes four steps (details in [Rotation](#rotation)):
+
+```mermaid
+flowchart LR
+    R1["1. rotate<br/>add v2 and make it active,<br/>keep v1 for reading"]:::tw --> R2["2. deploy<br/>the new ring to<br/>every replica"]:::plain
+    R2 --> R3["3. reseal<br/>encrypt rows still<br/>on v1 again with v2"]:::tw
+    R3 --> R4["4. retire<br/>remove v1"]:::plain
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+```
+
+Where rings can come from, how to keep keys wrapped by a KMS, and how to
+rotate are below. How the keys are used is in
+[Redaction crypto](redaction-crypto.md).
 
 ## Where keys come from
 

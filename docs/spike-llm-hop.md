@@ -1,5 +1,10 @@
 # Spike: does a taint tag survive an LLM hop?
 
+!!! note "Design note"
+
+    This page records how this part was first built and tested. Some details
+    have changed since. For current behaviour, read [Taint and runs](concepts/taint-and-runs.md).
+
 **Date:** 2026-09-01. **Status:** answered, the thesis holds.
 
 This is the make-or-break experiment flagged in `PLAN.md` section 4, risk #1:

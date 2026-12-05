@@ -1,5 +1,10 @@
 # Phase 4: reversible, context-aware redaction (the standout feature)
 
+!!! note "Design note"
+
+    This page records how this part was first built and tested. Some details
+    have changed since. For current behaviour, read [Placeholders, tokens and masks](concepts/redaction.md).
+
 **Status:** done (local, 2026-09-04). Verified end-to-end in SigNoz plus 9 unit tests.
 
 The same sensitive value gets treated differently depending on where it's

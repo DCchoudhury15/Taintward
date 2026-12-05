@@ -1,5 +1,10 @@
 # Phase 6: recover, AST fix-suggester + DLP simulation + polish
 
+!!! note "Design note"
+
+    This page records how this part was first built and tested. Some details
+    have changed since. For current behaviour, read [Command line](reference/cli.md).
+
 **Status:** done (local, 2026-09-05). 6 fix-suggester unit tests green.
 
 The "recover" pillar: when the policy fires, suggest the exact fix. The

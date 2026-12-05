@@ -282,6 +282,13 @@
 
 ### Changed
 
+- Documentation site redesign: the landing page's dark theme and fonts, top
+  tabs, a home page you can click through (pick a destination, step through
+  the six stages), a new "How Taintward works" page and a glossary, an
+  "In short" summary on every page, plainer wording on the main pages,
+  diagrams on the concept, guide and recipe pages, and hover help for short
+  terms such as PII and MCP.
+
 - `taintward.sdk` loads `detect`, `instrumentation` and `taint` on first use,
   and `ToolPolicy` lives in `taintward.sdk.destinations` (still importable
   from `taintward.sdk.integrations`), so the control plane and the audit

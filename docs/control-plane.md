@@ -1,23 +1,47 @@
 # Control plane and tenants
 
-The control plane is one service that holds, for many tenants (teams or
-customers):
+!!! abstract "In short"
+
+    The control plane is one small service that serves many tenants (teams
+    or customers). Each tenant keeps its tool policy there, uploads its
+    spans there, and gets its evidence log, report and audit from there.
+    Apps pull the policy, so a change needs no redeploy. The tenant always
+    comes from the API token, never from the data a client sends.
+
+```mermaid
+flowchart LR
+    A1["app of tenant A<br/>+ SDK"]:::plain -->|"GET /v1/policy<br/>(ETag)"| CP
+    A1 -->|"spans, token A"| CP
+    A2["app of tenant B<br/>+ SDK"]:::plain -->|"spans, token B"| CP
+    AD["admin"]:::plain -->|"PUT /v1/policy<br/>(If-Match)"| CP
+    CP["taintward-control<br/>tenant from token,<br/>raw values masked"]:::tw --> DA[("tenant A dir<br/>policy versions, spans,<br/>evidence log")]:::log
+    CP --> DB[("tenant B dir")]:::log
+    CP -->|"/report /audit /evidence"| RV["reviewer"]:::plain
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+    classDef internal fill:#10261d,stroke:#4aa884,color:#ece6d6
+    classDef llm fill:#1c1a2c,stroke:#9a8ed0,color:#ece6d6
+    classDef external fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef rag fill:#122230,stroke:#6a9cc0,color:#ece6d6
+```
+
+It holds, for each tenant:
 
 - the **tool policy**: the destination map the SDK uses, with every version
   kept. Apps pull it, so a policy change does not need a redeploy;
 - the **spans** apps upload, with raw values masked before anything is
   stored;
-- each tenant's **evidence log** (violations, Merkle proofs), **report**
+- the tenant's **evidence log** (violations, hash tree proofs), **report**
   (with the [compliance mappings](compliance.md)) and
   [**offline audit**](audit.md).
 
-The tenant always comes from the API token, never from the data a client
-sends. Each tenant's data is in its own directory, so no request path can
-reach another tenant's files.
+Each tenant's data is in its own directory, so no request path can reach
+another tenant's files.
 
-It runs as `taintward-control` (standard library HTTP server, no extra
-dependency except PyYAML for a YAML config). Run it yourself, or host it
-for others.
+It runs as `taintward-control`: a standard library HTTP server with no extra
+dependency except PyYAML for a YAML config. Run it yourself, or host it for
+others.
 
 ## Run it
 

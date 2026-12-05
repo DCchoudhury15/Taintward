@@ -1,5 +1,11 @@
 # Span attributes
 
+!!! abstract "In short"
+
+    Every attribute Taintward writes on a span, grouped by who writes it: the
+    SDK, the gateway or the collector. Use these names in dashboards, alerts and
+    queries. They never hold raw sensitive values.
+
 Every attribute Taintward writes, by who writes it. Names follow the
 OpenTelemetry GenAI semantic conventions (`gen_ai.*`) where one exists, and
 use the `taintward.*` prefix otherwise. The names are part of the public API

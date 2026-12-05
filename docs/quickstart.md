@@ -1,169 +1,188 @@
 # Quickstart
 
-Two parts, about 5 minutes each:
+!!! abstract "In short"
 
-1. [Run the demo with Docker](#part-1-the-docker-demo): see the collector
-   flag and redact a leak, with nothing installed but Docker.
-2. [Protect your own agent](#part-2-protect-your-own-agent): `pip install`
-   and about 10 lines of code for a LangGraph agent or an OpenAI client.
-
-All data in the demo is fake.
+    Two parts, about 5 minutes each. **Part 1** runs a demo agent with Docker
+    and shows Taintward catching three leaks. **Part 2** adds Taintward to
+    your own agent with `pip install` and about 10 lines of code. All data in
+    the demo is fake.
 
 ## Part 1: the Docker demo
 
-A small HR bot reads an employee record that holds a fake SSN and a fake
-AWS key, then sends that data to an LLM, an external API and a log. The
-Taintward collector checks every span against the Rego policy, marks the
-leaks as violations and removes the raw values before the spans are stored.
+The demo is a small HR bot. It reads an employee record that holds a fake SSN
+and a fake AWS key. Then it sends that data to four places: an internal store,
+an LLM, an external API and a log. Every call becomes a span. The Taintward
+collector checks each span against the policy, marks the leaks and removes
+the raw values before the spans are stored.
 
-You need Docker with the Compose plugin. Nothing else.
+```mermaid
+flowchart LR
+    B["HR bot<br/>demo container"]:::plain --> Q["query_db"]:::internal & S["internal_store"]:::internal & L["ask_llm"]:::llm & R["rag_retrieve"]:::rag & X["call_external_api"]:::external & W["write_log"]:::log
+    Q & S & L & R & X & W -.-> C["taintward-collector<br/>checks the policy,<br/>removes raw values"]:::tw
+    C -->|masked spans| J[("Jaeger<br/>localhost:16686")]:::plain
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef internal fill:#10261d,stroke:#4aa884,color:#ece6d6
+    classDef llm fill:#1c1a2c,stroke:#9a8ed0,color:#ece6d6
+    classDef external fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+    classDef rag fill:#122230,stroke:#6a9cc0,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+```
+
+You only need Docker with the Compose plugin.
 
 ### Run it
 
-From the repo root:
+<div class="tw-steps" markdown>
 
-```bash
-git clone https://github.com/DCchoudhury15/Taintward.git
-cd Taintward
-docker compose up --build
-```
+1. Clone the repo and start the stack:
 
-The first build takes about 4 minutes (the collector is compiled from source
-and the demo installs Presidio and spaCy). After that, `docker compose up`
-starts in a few seconds.
+    ```bash
+    git clone https://github.com/DCchoudhury15/Taintward.git
+    cd Taintward
+    docker compose up --build
+    ```
+
+    The first build takes about 4 minutes, because the collector is
+    compiled from source and the demo installs Presidio and spaCy. After
+    that, `docker compose up` starts in a few seconds.
+
+2. Wait for the demo to print `external API ack: ...` and exit with code 0.
+   That is expected. The collector and Jaeger keep running.
+
+3. Open <http://localhost:16686>, pick the service `taintward-hr-bot` and
+   click **Find Traces**. Open the `hr_bot.run` trace.
+
+</div>
 
 What starts:
 
 | service | what it does | host port |
 |---|---|---|
 | `jaeger` | trace viewer | 16686 (UI) |
-| `taintward-collector` | OTLP receiver + `taint_policy` processor | 14319 (OTLP/HTTP) |
-| `demo` | runs the breach simulator once, then exits | none |
+| `taintward-collector` | receives spans and runs the `taint_policy` processor | 14319 (OTLP/HTTP) |
+| `demo` | runs the HR bot once, then exits | none |
 
-Both host ports are published on `127.0.0.1` only: the collector receiver
-has no auth, and the UI shows span data.
-
-The demo prints `external API ack: ...` and exits with code 0. That is
-expected. The collector and Jaeger keep running.
+Both host ports listen on `127.0.0.1` only. The collector's receiver has no
+login, and the UI shows span data, so neither should be open to the network.
 
 ### What you should see
 
-Open <http://localhost:16686>, pick the service `taintward-hr-bot` and click
-**Find Traces**. Open the `hr_bot.run` trace. It has these spans:
+The `hr_bot.run` trace has six spans. Three of them are leaks:
 
 | span | destination | `taintward.policy.violation` |
 |---|---|---|
-| `query_db` | internal | false |
-| `internal_store` | internal | false |
-| `ask_llm` | llm | **true** (pii_egress + transfer) |
-| `rag_retrieve` | rag | false |
-| `call_external_api` | external | **true** (pii_egress + transfer) |
-| `write_log` | log | **true** (pii_egress) |
+| `query_db` | <span class="tw-dest internal">internal</span> | false |
+| `internal_store` | <span class="tw-dest internal">internal</span> | false |
+| `ask_llm` | <span class="tw-dest llm">llm</span> | **true** (pii_egress + transfer) |
+| `rag_retrieve` | <span class="tw-dest rag">rag</span> | false |
+| `call_external_api` | <span class="tw-dest external">external</span> | **true** (pii_egress + transfer) |
+| `write_log` | <span class="tw-dest log">log</span> | **true** (pii_egress) |
 
-To list only the leaks, put `taintward.policy.violation=true` in the **Tags**
-box and search again. You get the three spans above.
+To list only the leaks, type `taintward.policy.violation=true` in the
+**Tags** box and search again.
 
-Click any span and look at `gen_ai.tool.call.arguments` and
+Now click any span and look at `gen_ai.tool.call.arguments` and
 `gen_ai.tool.call.result`:
 
-- On the egress spans (`ask_llm`, `call_external_api`, `write_log`) the SSN
+- On the leaking spans (`ask_llm`, `call_external_api`, `write_log`) the SSN
   shows as `[PII]` and the AWS key as `[SECRET]`.
 - On `internal_store` the SSN shows as a token like `103-48-0677`. It has the
-  same shape as an SSN and can be turned back into the real value by the
-  key holder, but it is not the real value.
+  shape of an SSN, and the key holder can turn it back into the real value,
+  but it is not the real value.
 - The fake SSN `234-12-1234` and the fake key `AKIAIOSFODNN7EXAMPLE` appear
   nowhere.
 
-You can check that last point from the command line too:
+??? example "Check the last point from the command line"
 
-```bash
-curl -s -G http://localhost:16686/api/v3/traces \
-  --data-urlencode query.service_name=taintward-hr-bot \
-  --data-urlencode query.start_time_min=$(date -u -d '-1 hour' +%FT%TZ) \
-  --data-urlencode query.start_time_max=$(date -u -d '+1 min' +%FT%TZ) \
-  | grep -c -E '234-12-1234|AKIAIOSFODNN7EXAMPLE'
-```
+    ```bash
+    curl -s -G http://localhost:16686/api/v3/traces \
+      --data-urlencode query.service_name=taintward-hr-bot \
+      --data-urlencode query.start_time_min=$(date -u -d '-1 hour' +%FT%TZ) \
+      --data-urlencode query.start_time_max=$(date -u -d '+1 min' +%FT%TZ) \
+      | grep -c -E '234-12-1234|AKIAIOSFODNN7EXAMPLE'
+    ```
 
-It prints `0`.
+    It prints `0`.
 
-### Run the demo again
+### Things to try next
 
-```bash
-docker compose run --rm demo
-```
+=== "Run the demo again"
 
-Each run adds one new trace.
+    ```bash
+    docker compose run --rm demo
+    ```
 
-### Change the policy
+    Each run adds one new trace.
 
-The policy file `collector/policy/pii_egress.rego` is mounted into the
-collector. Edit it, then:
+=== "Change the policy"
 
-```bash
-docker compose restart taintward-collector
-```
+    The policy file `collector/policy/pii_egress.rego` is mounted into the
+    collector. Edit it, then restart the collector. No rebuild is needed.
 
-No rebuild needed. What the policy says is explained in
-[Policy](concepts/policy.md).
+    ```bash
+    docker compose restart taintward-collector
+    ```
 
-### Send your own agent's spans
+    What the policy says is explained in [Policy](concepts/policy.md).
 
-Point your OTLP/HTTP exporter at `http://localhost:14319/v1/traces`. The
-collector runs the same policy on your spans. Part 2 below does exactly
-that.
+=== "Use SigNoz instead of Jaeger"
 
-### Use SigNoz (or any OTLP backend) instead of Jaeger
+    The collector sends spans to the address in `OTLP_EXPORT_ENDPOINT`, as an
+    OTLP gRPC `host:port`. The default is `jaeger:4317`. If SigNoz runs on
+    the same machine on port 4317:
 
-The collector sends spans to whatever `OTLP_EXPORT_ENDPOINT` says, as an
-OTLP gRPC `host:port`. The default is `jaeger:4317`.
+    ```bash
+    OTLP_EXPORT_ENDPOINT=host.docker.internal:4317 \
+      docker compose up --build --no-deps taintward-collector demo
+    ```
 
-If SigNoz runs on the same machine and listens on port 4317:
+    `--no-deps` skips Jaeger. In SigNoz, go to Traces and filter on
+    `service.name = taintward-hr-bot` and
+    `taintward.policy.violation = true`.
 
-```bash
-OTLP_EXPORT_ENDPOINT=host.docker.internal:4317 \
-  docker compose up --build --no-deps taintward-collector demo
-```
+    For a remote SigNoz, use its address, for example
+    `OTLP_EXPORT_ENDPOINT=signoz.example.com:4317`. The exporter uses plain
+    gRPC without TLS. If your backend needs TLS, edit
+    `collector/config.docker.yaml`. More backends are in
+    [Send traces to SigNoz, Tempo or Jaeger](recipes/trace-backends.md).
 
-`--no-deps` skips Jaeger. Then open SigNoz, go to Traces and filter on
-`service.name = taintward-hr-bot` and `taintward.policy.violation = true`.
+=== "Also write spans to a file"
 
-For a remote SigNoz, use its address, for example
-`OTLP_EXPORT_ENDPOINT=signoz.example.com:4317`. The exporter uses plain gRPC
-without TLS. If your backend needs TLS, edit `collector/config.docker.yaml`.
-More backends (Grafana Tempo, Jaeger, SigNoz Cloud) are in
-[Send traces to SigNoz, Tempo or Jaeger](recipes/trace-backends.md).
+    The collector can also write every checked span as OTLP JSON, one object
+    per line:
 
-### Also write spans to a file
+    ```bash
+    TAINTWARD_TRACE_EXPORTERS='[otlp_grpc/backend, file]' docker compose up
+    ```
 
-The collector can also write every checked span as OTLP JSON, one object
-per line:
+    The file is `/var/lib/taintward/spans.jsonl` in the `taintward-spans`
+    volume. To copy it out:
 
-```bash
-TAINTWARD_TRACE_EXPORTERS='[otlp_grpc/backend, file]' docker compose up
-```
+    ```bash
+    docker compose cp taintward-collector:/var/lib/taintward/spans.jsonl .
+    ```
 
-The file is `/var/lib/taintward/spans.jsonl` in the `taintward-spans`
-volume. To copy it out:
+    This file is one of the inputs of the
+    [compliance report](evidence-report.md).
 
-```bash
-docker compose cp taintward-collector:/var/lib/taintward/spans.jsonl .
-```
+=== "Send your own agent's spans"
 
-This file is one of the inputs of the [compliance report](evidence-report.md).
-
-### Ports
+    Point your OTLP/HTTP exporter at `http://localhost:14319/v1/traces`. The
+    collector runs the same policy on your spans. Part 2 below does exactly
+    that.
 
 The quickstart does not use host ports 4317, 4318 or 8080, so it can run next
 to a local SigNoz.
 
 ## Part 2: protect your own agent
 
-Keep the Docker stack from part 1 running: your agent will send its spans to
-the same collector and you will see them in the same Jaeger.
+Keep the Docker stack from part 1 running. Your agent will send its spans to
+the same collector, and you will see them in the same Jaeger.
 
 ### Install
 
-Python 3.11 or newer.
+You need Python 3.11 or newer.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -172,85 +191,100 @@ python -m spacy download en_core_web_sm
 python -m spacy download xx_ent_wiki_sm   # optional: names in other languages
 ```
 
-The spaCy model is needed for name detection. Without it Taintward still
-runs, logs one ERROR and falls back to regex-only detection (see
+The first spaCy model finds names. Without it Taintward still runs, but it
+logs one ERROR and falls back to pattern rules only (see
 [Detection health](integrations.md#detection-health)). The second model is
-spaCy's small multilingual one: text in German, French, Spanish, Italian,
-Dutch or Swedish goes to it, and without it that text uses the English
-model, which misses more names there and calls more capitalized words a
-name.
+optional. It handles names in German, French, Spanish, Italian, Dutch and
+Swedish. Without it, text in those languages goes to the English model, which
+misses more names there and mistakes more capitalized words for names.
 
-Set a key so reversible tokens are stable across restarts (any 64 hex
-characters; this one is for the quickstart only):
+Set a key, so reversible tokens stay the same after a restart. Any 64 hex
+characters work. This one is for the quickstart only:
 
 ```bash
 export TAINTWARD_FPE_KEY=$(python -c "import os; print(os.urandom(32).hex())")
 ```
 
-### LangGraph or LangChain
+### Add it to your code
 
-```python
-import taintward as tw
-from langchain.agents import create_agent        # or langgraph.prebuilt.create_react_agent
-from langchain_openai import ChatOpenAI          # pip install langchain-openai
+=== "LangGraph or LangChain"
 
-tw.init("support-bot", endpoint="http://localhost:14319/v1/traces",
-        destinations={"lookup_customer": "internal",
-                      "send_email": {"destination": "external", "allow": ["to"]}})
-tools = tw.wrap_langchain_tools([lookup_customer, send_email])   # your @tool functions
-model = tw.protect_langchain_model(ChatOpenAI(model="gpt-4.1-mini"))
-agent = create_agent(model, tools)
-with tw.run("support-bot.run"):
-    agent.invoke({"messages": [("user", "Email Alice Lee about her refund")]})
-```
+    ```python
+    import taintward as tw
+    from langchain.agents import create_agent        # or langgraph.prebuilt.create_react_agent
+    from langchain_openai import ChatOpenAI          # pip install langchain-openai
 
-What happens:
+    tw.init("support-bot", endpoint="http://localhost:14319/v1/traces",
+            destinations={"lookup_customer": "internal",
+                          "send_email": {"destination": "external", "allow": ["to"]}})
+    tools = tw.wrap_langchain_tools([lookup_customer, send_email])   # your @tool functions
+    model = tw.protect_langchain_model(ChatOpenAI(model="gpt-4.1-mini"))
+    agent = create_agent(model, tools)
+    with tw.run("support-bot.run"):
+        agent.invoke({"messages": [("user", "Email Alice Lee about her refund")]})
+    ```
 
-- the model sees `<PERSON_1>` instead of `Alice Lee`, and the reply your code
-  gets has the real name again;
-- `lookup_customer` is `internal`, so it gets reversible tokens;
-- `send_email` is `external`, so its body gets `[PII]` masks, but the `to`
-  argument is on its `allow` list and reaches the tool as is;
-- any tool you forgot to list is treated as `external`.
+    What happens:
 
-No API key at hand? The repo has an offline version of this agent with a
-scripted model:
+    - the model sees `<PERSON_1>` instead of `Alice Lee`, and the reply your
+      code gets has the real name again;
+    - `lookup_customer` is `internal`, so it gets reversible tokens;
+    - `send_email` is `external`, so its body gets `[PII]` masks, but the
+      `to` argument is on its `allow` list and reaches the tool as it is;
+    - any tool you forgot to list is treated as `external`.
 
-```bash
-python demo/langgraph_example.py --console --endpoint http://localhost:14319/v1/traces
-```
+    No API key at hand? The repo has an offline version of this agent with a
+    scripted model:
 
-### Plain OpenAI (or Anthropic) client
+    ```bash
+    python demo/langgraph_example.py --console --endpoint http://localhost:14319/v1/traces
+    ```
 
-```python
-import taintward as tw
-from openai import OpenAI
+=== "Plain OpenAI or Anthropic client"
 
-tw.init("support-bot", endpoint="http://localhost:14319/v1/traces")
-client = tw.protect_openai(OpenAI())           # or tw.protect_anthropic(Anthropic())
-messages = [{"role": "user", "content": "Summarize: Alice Lee, SSN 234-12-1234, wants a refund."}]
-with tw.run("summarize"):
-    reply = client.chat.completions.create(model="gpt-4.1-mini", messages=messages)
-print(reply.choices[0].message.content)        # real values restored
-```
+    ```python
+    import taintward as tw
+    from openai import OpenAI
 
-The request that reaches OpenAI says `<PERSON_1>, SSN <SSN_1>`.
+    tw.init("support-bot", endpoint="http://localhost:14319/v1/traces")
+    client = tw.protect_openai(OpenAI())           # or tw.protect_anthropic(Anthropic())
+    messages = [{"role": "user", "content": "Summarize: Alice Lee, SSN 234-12-1234, wants a refund."}]
+    with tw.run("summarize"):
+        reply = client.chat.completions.create(model="gpt-4.1-mini", messages=messages)
+    print(reply.choices[0].message.content)        # real values restored
+    ```
+
+    The request that reaches OpenAI says `<PERSON_1>, SSN <SSN_1>`.
 
 ### See it
 
-In Jaeger, pick the service `support-bot`. The `chat` span holds the
-redacted request in `gen_ai.input.messages`, and spans that sent sensitive
-data to an `llm`, `external` or `log` destination have
-`taintward.violation=true` (set by the SDK) and
-`taintward.policy.violation=true` (set by the collector).
+In Jaeger, pick the service `support-bot`. The `chat` span holds the redacted
+request in `gen_ai.input.messages`. Spans that sent sensitive data to an
+`llm`, `external` or `log` destination carry two flags:
+
+- `taintward.violation=true`, set by the SDK inside your process;
+- `taintward.policy.violation=true`, set by the collector when the span
+  arrives.
 
 ## Next steps
 
-- [Concepts](concepts/destinations.md): destinations, taint, placeholders,
-  policy and evidence in a few pages.
-- [Audit mode first, then enforce](recipes/audit-then-enforce.md): how to
-  roll this out on a real agent without breaking it.
-- [Kubernetes and Helm](deploy-kubernetes.md) and [Scaling](scaling.md).
+<div class="grid cards" markdown>
+
+-   **[How Taintward works](concepts/index.md)**
+
+    Destinations, taint, placeholders, policy and evidence, in a few short
+    pages.
+
+-   **[Audit mode first, then enforce](recipes/audit-then-enforce.md)**
+
+    How to add Taintward to a real agent without breaking it.
+
+-   **[Kubernetes and Helm](deploy-kubernetes.md)**
+
+    Run the collector and the gateway in a cluster. Then read
+    [Scaling](scaling.md).
+
+</div>
 
 ## Stop
 

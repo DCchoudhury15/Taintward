@@ -1,5 +1,11 @@
 # AgentRaft to Taintward: Section-by-Section Mapping
 
+!!! note "Design note"
+
+    Taintward started from the AgentRaft research paper. This page maps each
+    part of the paper to what Taintward does instead, and why. For how the
+    product works today, start at [How Taintward works](concepts/index.md).
+
 This document is the **citation defense** for Taintward. It maps each module of
 AgentRaft (arXiv:2603.07557, Lin et al., March 2026) to its Taintward
 counterpart and states the transformation. Anyone reading this should be able to

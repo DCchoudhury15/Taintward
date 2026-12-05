@@ -1,5 +1,12 @@
 # Releasing
 
+!!! abstract "In short"
+
+    A release is one git tag, `vX.Y.Z`. Pushing it runs the release workflow:
+    tests, build, upload to PyPI, a GitHub release, the collector and gateway
+    images, and the Helm chart. This page covers the one-time setup and the
+    steps for each release.
+
 A release is one git tag, `vX.Y.Z`. On GitHub, pushing the tag runs
 `.github/workflows/release.yml`: tests, a build (with the README's links
 made absolute for the PyPI page by `scripts/pypi_readme.py`), the upload

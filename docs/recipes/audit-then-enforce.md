@@ -1,12 +1,26 @@
 # Roll out in audit mode first, then enforce
 
-**Goal:** add Taintward to an agent that is already in production without
-changing what its tools and model receive, find out what *would* be redacted
-or blocked, fix the configuration until that list is right, then switch
-enforcement on.
+!!! abstract "In short"
 
-**Time:** the setup takes an hour; plan one to two weeks of audit traffic so
-rare tools and rare data show up.
+    **Goal:** add Taintward to an agent that is already in production without
+    changing what its tools and model receive. First find out what *would*
+    be redacted or blocked. Fix the configuration until that list is right.
+    Then switch enforcement on.
+
+    **Time:** the setup takes an hour. Plan one to two weeks of audit
+    traffic, so rare tools and rare data show up.
+
+```mermaid
+flowchart LR
+    S1["1. audit<br/>mode on"]:::plain --> S2["2. read the<br/>results"]:::tw
+    S2 --> S3["3. fix the<br/>config"]:::plain
+    S3 -->|"not right yet"| S2
+    S3 -->|right| S4["4. enforce"]:::ok
+    S4 --> S5["5. confirm"]:::tw
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef ok fill:#10261d,stroke:#4aa884,color:#ece6d6
+```
 
 !!! warning "Audit mode forwards raw data"
     In audit mode every sink receives exactly what it received before

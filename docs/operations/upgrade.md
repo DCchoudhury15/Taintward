@@ -1,5 +1,11 @@
 # Upgrade guide
 
+!!! abstract "In short"
+
+    Read the changelog first, keep your keys, back up the vault and the evidence
+    log, and upgrade in this order: collector, then gateway, then SDK. Then follow
+    the notes for the versions you skip.
+
 ## Before any upgrade
 
 1. Read the [changelog](../changelog.md) entries between your version and

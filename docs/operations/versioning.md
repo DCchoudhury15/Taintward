@@ -1,5 +1,12 @@
 # Stability and versioning
 
+!!! abstract "In short"
+
+    Taintward uses semantic versioning. Before 1.0, a minor release may still
+    break things, and every break is listed in the changelog with what to change.
+    This page lists exactly what counts as public API: span attribute names,
+    settings, commands and Python names.
+
 ## Version numbers
 
 Taintward uses [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`.

@@ -1,14 +1,32 @@
 # Put the gateway in front of a GitHub MCP server
 
-**Goal:** an agent uses the GitHub MCP server to read code and issues and to
-open issues and comments. You want two things: secrets and personal data
-found in repository content are masked before they reach the model, and data
-the agent has seen does not get written into a public issue. No change to
-the agent.
+!!! abstract "In short"
 
-**Time:** about 15 minutes. **You need:** Docker, Python 3.11+, a GitHub
-token for a test account, and an MCP client that starts servers as local
-commands (most IDE agents and desktop chat clients do).
+    **Goal:** an agent uses the GitHub MCP server to read code and issues,
+    and to open issues and comments. Secrets and personal data found in
+    repository content must be masked before they reach the model, and data
+    the agent has seen must not be written into a public issue. No change to
+    the agent.
+
+    **Time:** about 15 minutes. **You need:** Docker, Python 3.11+, a GitHub
+    token for a test account, and an MCP client that starts servers as local
+    commands (most IDE agents and desktop chat clients do).
+
+```mermaid
+flowchart LR
+    A["agent<br/>(MCP client)"]:::plain <--> G["taintward gateway"]:::tw
+    G -->|"get_*, list_*, search_*<br/>args redacted"| GH["GitHub MCP server<br/>external, us"]:::external
+    GH -->|"results with secrets<br/>and PII masked"| G
+    G -->|"create_*, update_*, comments<br/>after sensitive data was seen"| X["blocked<br/>MCP error -32001"]:::bad
+    classDef tw fill:#2b2414,stroke:#c9a55f,stroke-width:2px,color:#ece6d6
+    classDef plain fill:#16211d,stroke:#2c3d36,color:#ece6d6
+    classDef log fill:#2a2212,stroke:#c9a55f,color:#ece6d6
+    classDef internal fill:#10261d,stroke:#4aa884,color:#ece6d6
+    classDef llm fill:#1c1a2c,stroke:#9a8ed0,color:#ece6d6
+    classDef external fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef bad fill:#2a1218,stroke:#c9506a,color:#ece6d6
+    classDef ok fill:#10261d,stroke:#4aa884,color:#ece6d6
+```
 
 ## 1. Install the gateway
 
