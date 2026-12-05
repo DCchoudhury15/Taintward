@@ -25,6 +25,8 @@ import pytest
 
 os.environ.setdefault("TAINTWARD_ALLOW_DEMO_KEY", "1")
 
+pytest.importorskip("mcp")
+
 from mcp import Client  # noqa: E402
 from mcp.server import MCPServer  # noqa: E402
 from opentelemetry.sdk.trace import TracerProvider  # noqa: E402
