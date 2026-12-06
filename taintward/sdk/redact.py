@@ -54,7 +54,7 @@ from collections.abc import Mapping  # not typing.Mapping: isinstance on that is
 from types import FrameType
 
 from taintward.core.doe import Sensitivity
-from taintward.sdk import _walk
+from taintward.sdk import _jsondoc, _walk
 from taintward.sdk.destinations import DEST_INTERNAL, DEST_LLM
 from taintward.sdk.ff1 import FF1
 from taintward.sdk.keys import KeyConfigError, key_id_for, kms_only, load_keys
@@ -348,7 +348,11 @@ class Redactor:
             kept.append([d.start, d.end, d])
         if "\\" in text and text.lstrip()[:1] in ("{", "["):
             kept = _whole_escapes(text, kept)
-        out = text
+        bare = _jsondoc.bare_numbers(text, [(a, b) for a, b, _ in kept])
+        # Replacements are worked out from the last span to the first, as
+        # always (placeholders are numbered in that order), then put together
+        # in one pass: replacing span by span copied the whole text each time.
+        done: list[tuple[int, int, str]] = []
         for start, end, d in reversed(kept):
             original = text[start:end]
             if placeholders is not None and destination == DEST_LLM:
@@ -362,8 +366,17 @@ class Redactor:
             else:
                 redacted = self.redact_value(original, d.sensitivity, destination,
                                              subject=subject)
-            out = out[:start] + redacted + out[end:]
-        return out
+            if bare and (start, end) in bare and not _jsondoc.is_number(redacted):
+                redacted = json.dumps(redacted)  # {"ssn": "[PII]"}, still JSON
+            done.append((start, end, redacted))
+        pieces: list[str] = []
+        prev = 0
+        for start, end, redacted in reversed(done):
+            pieces.append(text[prev:start])
+            pieces.append(redacted)
+            prev = end
+        pieces.append(text[prev:])
+        return "".join(pieces)
 
     def reverse(self, token: str) -> str | None:
         """Reverse an internal-sink FPE token to the exact original.

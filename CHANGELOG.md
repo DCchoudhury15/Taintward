@@ -27,6 +27,23 @@
   the TypeScript SDK, which has no spaCy, already found names under name
   keys.
 
+- The SDK read a string that holds JSON (`return json.dumps(rows)` from a
+  tool, a tool result in a model message) as one long string, as the
+  gateway did. Its keys were not used, so names under `name` or
+  `full_name` were often missed (in a 10 KB table, 28% of the names were
+  left raw on the span), an API key's span started inside its JSON key, and
+  a string over `TAINTWARD_DETECT_MAX_CHARS` was masked whole. Such a
+  string is now read key by key (`taintward/sdk/_jsondoc.py`), each value
+  with its key as context, and its hits are still spans of the string, so
+  redaction, masking and placeholders work on it as before. A key twice in
+  one object or nesting over 100 levels is read as plain text.
+  `TAINTWARD_JSON_TEXT=0` or `detect.set_json_text(False)` turns it off.
+
+- A value next to a label (`{"field": "ssn", "value": "536228491"}`, AWS
+  tags `{"Key": ..., "Value": ...}`) is read under its label, in payloads
+  and in JSON strings. Before, it had no context and a 9-digit SSN there
+  was not found.
+
 - The gateway read a tool result's JSON text (what an MCP server sends for
   a tool that returns a dict) as one long string. Its keys were not used,
   so in a 100 KB table of customer rows about a quarter of the names
@@ -352,6 +369,12 @@
   same time as before, because the name rule above costs what this saves.
   Same results.
 
+- A wrapped tool that returns JSON text is 6 to 11 times faster (10 KB:
+  102 to 16 ms; 100 KB: 956 to 146 ms; 1 MB: 11.9 to 1.1 s), from reading
+  it as JSON. Masking and redaction now build their result in one pass;
+  they copied the whole text for every hit, which took 1.5 s on 1 MB with
+  17,000 hits. Same output.
+
 - The gateway is about 10 times faster on JSON results (10 KB: about 0.5 s
   to 36 ms; 100 KB: 2 to 3 s to about 0.2 s; 1 MB: 2.1 s, where before it
   either masked the result whole or, with the size limit off, took 31 s).
@@ -396,6 +419,11 @@
   in another task.
 
 ### Fixed
+
+- A masked or redacted number in a JSON document (`{"ssn": 536228491}`)
+  became `{"ssn": [PII]}`, which is not JSON. It is now quoted
+  (`{"ssn": "[PII]"}`); a reversible token that is itself a number, as for
+  `internal`, stays a number. Digits inside a string are not touched.
 
 - OpenAI and Anthropic `with_raw_response` / `with_streaming_response`:
   what `parse()` returns is restored now. It kept the placeholders; only

@@ -54,7 +54,7 @@ from collections.abc import Mapping  # not typing.Mapping: isinstance on that is
 from typing import Callable, Iterable, Iterator
 
 from taintward.core.doe import Sensitivity
-from taintward.sdk import _lang, _names, _walk
+from taintward.sdk import _jsondoc, _lang, _names, _walk
 from taintward.sdk._regex_need import recognizer_need as _recognizer_need
 from taintward.sdk._regex_need import tester as _need_tester
 from taintward.sdk.envflags import env_flag
@@ -187,6 +187,25 @@ def set_key_names(on: bool) -> None:
 def key_names() -> bool:
     """Are names found by their JSON key?"""
     return _key_names
+
+
+# A string that holds a JSON object or array (``json.dumps(rows)`` from a
+# tool) is read as JSON: key by key, each value with its key as context,
+# spans still given in the string (see _jsondoc). Off: read as one string.
+_json_text = env_flag("TAINTWARD_JSON_TEXT", True)
+
+
+def set_json_text(on: bool) -> None:
+    """Read JSON strings as JSON (``True``, the default) or as plain text
+    (``False``). Clears the detection cache."""
+    global _json_text
+    _json_text = bool(on)
+    clear_cache()
+
+
+def json_text() -> bool:
+    """Are JSON strings read as JSON?"""
+    return _json_text
 
 
 def fingerprint(value: str) -> str:
@@ -1355,10 +1374,53 @@ def _common_words() -> frozenset:
 
 
 def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detection]]:
-    """Detect in many (text, key) values at once. Uses the cache."""
+    """Detect in many (text, key) values at once. Uses the cache.
+
+    A value that holds a JSON document is read as its keys and values, each
+    with its key as context (see _jsondoc); its detections are then given
+    as spans of the document string."""
+    docs: dict[int, list[_jsondoc.Part]] | None = None
+    if _json_text:
+        for i, (text, key) in enumerate(items):
+            c = text[:1]
+            if (c == "{" or c == "[" or c.isspace()) and _jsondoc.looks_like(text):
+                doc_parts = _jsondoc.parts(text, key, _key_names)
+                if doc_parts is not None:
+                    if docs is None:
+                        docs = {}
+                    docs[i] = doc_parts
+    if not docs:
+        return _analyze_values(items, threshold)
+    flat: list[tuple[str, str]] = []
+    where: list[tuple[int, int]] = []  # per item: first index in flat, count (-1: as is)
+    for i, item in enumerate(items):
+        doc = docs.get(i)
+        if doc is None:
+            where.append((len(flat), -1))
+            flat.append(item)
+        else:
+            where.append((len(flat), len(doc)))
+            flat.extend((p[0], p[1]) for p in doc)
+    res = _analyze_values(flat, threshold)
+    out: list[list[Detection]] = []
+    for i, (first, count) in enumerate(where):
+        if count < 0:
+            out.append(res[first])
+            continue
+        dets: list[Detection] = []
+        for part, found in zip(docs[i], res[first:first + count]):
+            for d in found:
+                a, b = _jsondoc.span(part, d.start, d.end)
+                dets.append(Detection(d.entity_type, a, b, d.score, d.sensitivity, d.fingerprint))
+        out.append(dets)
+    return out
+
+
+def _analyze_values(items: list[tuple[str, str]], threshold: float) -> list[list[Detection]]:
+    """_analyze for values read as they are."""
     out: list[list[Detection] | None] = [None] * len(items)
     todo: list[tuple[int, _Segment, tuple]] = []
-    noise_tag = (tuple(sorted(_noise_types)), _location_alone, _key_names)
+    noise_tag = (tuple(sorted(_noise_types)), _location_alone, _key_names, _json_text)
     limit = max_chars()
     # A payload repeats itself: every row has the same keys, and many rows
     # the same values ("active", a plan name). The regex rules give the same
@@ -1501,7 +1563,9 @@ def _leaves(payload: object, key: str, out: list[tuple[str, str]]) -> None:
                 if k in _names.PLAIN_NAME_KEYS and _key_names:  # see _names.mark
                     _leaves(v, _names.mark(k, payload, key), out)
                     continue
-                _leaves(v, k, out)
+                # {"field": "ssn", "value": ...}: the value is read under its label.
+                _leaves(v, _jsondoc.value_key(payload, k) if k in _jsondoc.VALUE_KEYS else k,
+                        out)
                 continue
             if _is_scannable_key(k):
                 ks = k if isinstance(k, str) else str(k)
@@ -1519,6 +1583,9 @@ def _leaves(payload: object, key: str, out: list[tuple[str, str]]) -> None:
                     out.append((ks, key))
             if k in _names.PLAIN_NAME_KEYS and _key_names:
                 _leaves(v, _names.mark(k, payload, key), out)
+                continue
+            if k in _jsondoc.VALUE_KEYS:
+                _leaves(v, _jsondoc.value_key(payload, k), out)
                 continue
             _leaves(v, str(k), out)
     elif _walk.is_collection(payload):
@@ -1624,10 +1691,20 @@ def mask_text(text: str, detections: Iterable[Detection]) -> str:
                     kept[-1][2] = d.sensitivity
             continue
         kept.append([d.start, d.end, d.sensitivity])
-    out = text
-    for start, end, sens in reversed(kept):
-        out = out[:start] + _MASK_TOKEN.get(sens, "[REDACTED]") + out[end:]
-    return out
+    bare = _jsondoc.bare_numbers(text, [(a, b) for a, b, _ in kept])
+    # Built from pieces in one pass: replacing span by span copied the whole
+    # text for every hit (1 MB with 17,000 hits: 1.5 s).
+    pieces: list[str] = []
+    prev = 0
+    for start, end, sens in kept:
+        token = _MASK_TOKEN.get(sens, "[REDACTED]")
+        if bare and (start, end) in bare:
+            token = f'"{token}"'  # {"ssn": "[PII]"}, still JSON
+        pieces.append(text[prev:start])
+        pieces.append(token)
+        prev = end
+    pieces.append(text[prev:])
+    return "".join(pieces)
 
 
 def _mask_str(text: str) -> str:

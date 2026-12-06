@@ -87,6 +87,8 @@ are described in [SDK integrations](../integrations.md) instead of here.
         - location_alone
         - set_key_names
         - key_names
+        - set_json_text
+        - json_text
         - Detection
         - detect_text
         - detect_mapping

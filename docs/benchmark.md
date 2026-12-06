@@ -11,7 +11,7 @@ how much sensitive data it finds, how often it raises a false alarm, and how
 much time it adds to every tool call. Everything here can be re-run from the
 `bench/` folder.
 
-Seven rounds of work are recorded here. Round 1 added JWT and private key
+Eight rounds of work are recorded here. Round 1 added JWT and private key
 recognizers. Round 2 (the "fast path") fixed the two problems round 1 found:
 detection was far too slow, and half of all clean payloads were flagged.
 Round 3 (gap G9) is about data outside the US formats and is measured on
@@ -22,7 +22,9 @@ async agents: see [Round 5](#round-5-big-payloads-and-async-agents). Round 6
 finds names that sit alone under a JSON key, which spaCy mostly missed: see
 [Round 6](#round-6-names-under-json-keys). Round 7 is about tool results
 that pass through the MCP gateway: see
-[Round 7](#round-7-tool-results-through-the-gateway).
+[Round 7](#round-7-tool-results-through-the-gateway). Round 8 brings the
+same to JSON strings in the SDK and records what did not pay off for big
+files: see [Round 8](#round-8-json-strings-in-the-sdk).
 
 ## Summary
 
@@ -887,13 +889,113 @@ checked by putting the old code back: 8 of 8 such changes make a test in
 
 ### What is left
 
-* The SDK still reads a JSON string a tool returns (`return
-  json.dumps(rows)`, common in LangChain tools) as one string. Reading it
-  as JSON would help in the same way.
+* The SDK still read a JSON string a tool returns (`return
+  json.dumps(rows)`, common in LangChain tools) as one string. Round 8
+  reads it as JSON.
 * A name under a role key whose words are all English dictionary words
   (`Sofia Khan`, `Kelly Lloyd`) is left to spaCy. The dictionary has places,
   titles and some first names in it, and cannot tell them from
   `Premium Plan`.
+
+## Round 8: JSON strings in the SDK
+
+Round 7 fixed JSON text in the gateway. The SDK had the same problem one
+level down: a tool that returns `json.dumps(rows)`, or a tool result in a
+model message, is a string, and detection read it as one long string. The
+keys were lost as context, a big one was slow, and one over
+`TAINTWARD_DETECT_MAX_CHARS` was masked whole.
+
+### What changed
+
+* A string that holds a JSON object or array is read key by key
+  (`taintward/sdk/_jsondoc.py`): each value is detected with its key as
+  context, in the same batch as the rest of the payload, and each hit is
+  given back as a span of the original string. Redaction, masking and
+  placeholders work on that string exactly as before. Escapes are mapped
+  character by character (`jos\u00e9` is one character).
+* The string is read as plain text, as before, when a key appears twice in
+  one object, when it nests more than 100 levels, or when any key or value
+  does not line up with the parsed document. A repeated key could
+  otherwise hide a value: parsed, the object keeps one copy.
+* A value next to a label (`{"field": "ssn", "value": "536228491"}`, AWS
+  tags `{"Key": ..., "Value": ...}`) is read under its label, in payloads
+  and in JSON strings.
+* A masked bare number in a JSON document is quoted (`{"ssn": "[PII]"}`),
+  so the document stays JSON. Before, it became `{"ssn": [PII]}`.
+* Masking and redaction build their result in one pass. They replaced
+  span by span, and each replacement copied the whole text: 1 MB with
+  17,000 hits took 1.5 s just for that.
+* `TAINTWARD_JSON_TEXT=0` (or `detect.set_json_text(False)`) reads every
+  string as plain text again.
+
+### Numbers
+
+A wrapped tool (`@instrument_tool`, `external`) that returns the rows of
+this page's benchmark payload as `json.dumps(rows)`, cache cleared, median
+of three calls, the code of round 7 and of round 8 run back to back:
+
+| tool result | round 7 | round 8 | names left raw on the span |
+|---|---:|---:|---|
+| 10 KB | 102 ms | 16 ms | 28% to 4% |
+| 100 KB | 956 ms | 146 ms | 26% to 21% |
+| 1 MB | 11.9 s | 1.1 s | 25% to 25% |
+
+The names still left raw are the case listed under round 7: a name under
+`name` next to `email` whose words are all English dictionary words
+(`Maria Chen`, `Wei Khan`) is left to spaCy, which misses some of them in
+a big table.
+
+### Same results
+
+* With `TAINTWARD_JSON_TEXT=0` and `TAINTWARD_KEY_NAMES=0` the 6,105
+  results of the round 4 dump, redaction and masking included, are byte
+  for byte the same as round 5. The one-pass masking gives the same output.
+* With both on, 18 results changed, all on texts that are JSON. Names
+  under `name` next to `email` are found (`Noah Cohen`, `Kenji Rossi`,
+  `Editha Salz-Segebahn` in a gretel JSON example); API key spans no
+  longer start inside the JSON key (`api_key": "sk_test_...`), which
+  broke the document when masked; a few street names inside an address
+  that is already found whole (`Maple St`) are also called a person.
+* Synthetic benchmark: PERSON recall 0.94 to 1.00, precision 0.76 to 0.73,
+  F1 0.84 to 0.85; overall strict recall 0.95 to 0.96. gretel finds 2 more
+  examples with no new false alarm; ai4privacy is the same; every floor is
+  met; the names-under-keys benchmark is the same.
+* Each change was checked by putting the old behaviour back: 9 of 10 such
+  changes make a test in `tests/test_json_text.py` fail. The tenth takes
+  out only the check for values left over, which the duplicate-key check
+  covers. A repeated key is caught by three checks (repeated key, a key or
+  value that does not line up, values left over); taking out the first and
+  the last together fails a test.
+
+### Tried and dropped
+
+* **spaCy in worker processes.** Built and measured: the same results, but
+  on this laptop spaCy on 1 MB of prose took 2.5 s with the two threads
+  already used (3.9 s with one), and 2.0 to 2.75 s with 2, 4 or 8 worker
+  processes next to the main one. The CPU (2 fast and 8 slow cores in a
+  15 W budget) slows down as more cores work, so the processes add little,
+  and each one holds its own copy of the models (160 MB, or 460 MB with
+  the multilingual model). It may pay on a server with many full-speed
+  cores; that is untested.
+* **Python's `re` instead of the `regex` module** for Presidio's patterns.
+  Same matches, but each is faster on different patterns (`re` on the
+  email pattern 189 to 37 ms per MB of prose, `regex` 50 times faster on
+  the date and SSN patterns). Picking the faster one per pattern saves
+  about 7%, and `re` has no timeout against a pattern that runs away on
+  hostile input.
+* **Other spaCy batch sizes.** 32 (the current one) is among the fastest;
+  256 takes twice as long. Splitting text into words is 0.04 s of about
+  4 s per MB; the name model itself is the cost.
+
+### What is left
+
+* Names under a role key whose words are all dictionary words, see above.
+  A list of common given names would settle most of them.
+* On 1 MB of prose detection takes about 4.3 s here: spaCy about 2.5 s,
+  the regex rules about 0.9 s, the key-word rules about 0.5 s. The regex
+  and key-word rules that find nothing in long text (driver licence 181
+  ms, IP address 143 ms per MB) could be skipped by stricter pre-checks,
+  at most about 20% on long text.
 
 ## Regression guard
 
