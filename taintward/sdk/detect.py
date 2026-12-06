@@ -1341,9 +1341,12 @@ def _keyed_name(seg: _Segment) -> None:
         if not any(r[0] == "PERSON" for r in seg.results):
             if seg.ner_other:
                 return
-            common = _common_words()
-            if not common or not _names.uncommon(words, common):
-                return
+            # A name whose words make up the email address next to it needs
+            # no word outside the dictionary ("Sofia Khan", sofia.khan@).
+            if not seg.key.endswith(_names.EMAIL_MARK):
+                common = _common_words()
+                if not common or not _names.uncommon(words, common):
+                    return
     a, b = _names.span(text)
     seg.results.append(("PERSON", a, b, _NER_SCORE, ()))
 
@@ -1416,6 +1419,21 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
     return out
 
 
+def _merge_copies(seg: _Segment, others: list[_Segment]) -> None:
+    """Give ``seg`` what spaCy found in any of its copies ``others``. All of
+    them start with the same regex hits, so only spaCy's hits differ. The
+    value is an organization or a place (see _keyed_name) only if every copy
+    says so."""
+    have = set(seg.results)
+    for c in others:
+        for r in c.results:
+            if r not in have:
+                have.add(r)
+                seg.results.append(r)
+        if not c.ner_other:
+            seg.ner_other = False
+
+
 def _analyze_values(items: list[tuple[str, str]], threshold: float) -> list[list[Detection]]:
     """_analyze for values read as they are."""
     out: list[list[Detection] | None] = [None] * len(items)
@@ -1469,13 +1487,21 @@ def _analyze_values(items: list[tuple[str, str]], threshold: float) -> list[list
         engine.run_patterns(segs, threshold)
         engine.run_context(segs)
         # Every copy spaCy would read goes to it in payload order, each with
-        # the regex hits of the first copy, exactly as if each copy had been
-        # detected on its own. The other repeats reuse the first's result.
+        # the regex hits of the first copy, so each is read next to its own
+        # neighbours. The other repeats reuse the first's result.
         jobs = list(todo)
+        copies: dict[int, list[_Segment]] = {}  # index in todo -> its other copies
+        read: list[tuple[int, int]] = []  # those copies, as (index in items, index in todo)
         if repeats and engine.nlp is not None:
             ner_copy = {j for j in {j for _, j in repeats} if _CAPITALIZED.search(todo[j][1].norm)}
             if ner_copy:
-                extra = [(i, todo[j][1].copy(), todo[j][2]) for i, j in repeats if j in ner_copy]
+                extra = []
+                for i, j in repeats:
+                    if j in ner_copy:
+                        c = todo[j][1].copy()
+                        copies.setdefault(j, []).append(c)
+                        extra.append((i, c, todo[j][2]))
+                        read.append((i, j))
                 repeats = [(i, j) for i, j in repeats if j not in ner_copy]
                 jobs = sorted(jobs + extra, key=lambda job: job[0])
         try:
@@ -1483,6 +1509,15 @@ def _analyze_values(items: list[tuple[str, str]], threshold: float) -> list[list
         except Exception as exc:  # noqa: BLE001 - spaCy broke at run time
             engine.nlp = None
             _degrade(exc)
+        if copies:
+            # spaCy's answer for a value depends on its neighbours: it found
+            # "Sofia Khan" in 1 of 11 rows of a table, and the other 10 went
+            # out in the clear. What it found in any copy counts for all of
+            # them, and the copies then share one result.
+            for j, others in copies.items():
+                _merge_copies(todo[j][1], others)
+            repeats.extend(read)
+            jobs = list(todo)
         for i, seg, ck in jobs:
             if seg.failed:
                 out[i] = _unscanned(seg.text)  # not cached: tried again next time

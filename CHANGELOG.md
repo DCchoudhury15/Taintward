@@ -27,6 +27,26 @@
   the TypeScript SDK, which has no spaCy, already found names under name
   keys.
 
+- A value that comes more than once in one payload (the same customer on
+  many rows) got spaCy's answer for each copy on its own, and spaCy's
+  answer depends on the values next to it: in a 100 KB table it found
+  "Sofia Khan" in 1 of 11 rows and the other 10 went out in the clear.
+  What spaCy finds in any copy now counts for all of them, so a value gets
+  one answer in one call. spaCy's false alarms spread the same way (a word
+  it called a name once is masked in every copy).
+
+- A full name next to an email address made from its words
+  (`{"name": "Sofia Khan", "email": "sofia.khan@example.com"}`, also
+  `skhan@`, `khan_sofia@`, `sofia@`) is taken as that person's name even
+  when every word of it is an English dictionary word, which the role rule
+  left to spaCy. spaCy calling the whole value an organization or a place
+  still stops it. On outside labeled names with such an address, 95.0%
+  instead of 94.2% (ai4privacy) and 68.3% instead of 64.6% (gretel) are
+  found; in the worst case, a company or city with an address made from
+  its own name (`rolls.royce@`), 9.6% instead of 6.7% of labeled companies
+  and 57% instead of 40% of 59 well-known companies and cities are
+  flagged.
+
 - The SDK read a string that holds JSON (`return json.dumps(rows)` from a
   tool, a tool result in a model message) as one long string, as the
   gateway did. Its keys were not used, so names under `name` or
@@ -368,6 +388,11 @@
   1 KB takes about 3.0 ms instead of 3.5 ms; bigger payloads take about the
   same time as before, because the name rule above costs what this saves.
   Same results.
+
+- Tables with repeated values are 8 to 20% faster: the name rule and the
+  last step run once per distinct value instead of once per copy (100 KB:
+  129 to 113 ms as JSON text, 138 to 111 ms as rows; 1 MB: 1.16 to
+  1.07 s and 1.15 to 1.06 s).
 
 - A wrapped tool that returns JSON text is 6 to 11 times faster (10 KB:
   102 to 16 ms; 100 KB: 956 to 146 ms; 1 MB: 11.9 to 1.1 s), from reading

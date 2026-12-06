@@ -178,6 +178,67 @@ def test_role_key_needs_the_dictionary(monkeypatch):
     assert seg.results == [("PERSON", 0, 6, detect._NER_SCORE, ())]
 
 
+# --- a name in the email address next to it -------------------------------------
+
+@pytest.mark.parametrize("email,marked", [
+    ("sofia.khan@example.com", True), ("khan_sofia@example.com", True),
+    ("sofiakhan@example.com", True), ("skhan@example.com", True), ("sofiak@example.com", True),
+    ("sofia@example.com", True), ("Sofia.Khan+news@example.com", True),
+    ("info@example.com", False), ("sofia.khanberg@example.com", False),
+    ("write to sofia.khan@example.com", False),  # not an address on its own
+    ("sofia.khan", False),
+])
+def test_a_name_whose_words_make_up_its_email(email, marked):
+    key = _names.mark("name", {"name": "Sofia Khan", "email": email}, "")
+    assert key == "name" + (_names.EMAIL_MARK if marked else _names.ROLE_MARK)
+    assert _names.key_kind(key) == "role"
+
+
+@pytest.mark.parametrize("obj,marked", [
+    ({"name": "José García", "email": "jose.garcia@example.es"}, True),
+    ({"name": "Ana de la Cruz", "email": "ana.cruz@example.es"}, True),
+    ({"displayName": "Wei Chen", "emailAddress": "wchen@example.com"}, True),
+    ({"name": "Wei Chen", "mail": "wei.chen@example.com", "version": "2"}, True),
+    ({"name": "Sofia", "email": "sofia@example.com"}, False),  # one word
+    ({"name": "Sofia ", "email": "sofia@example.com"}, False),
+    ({"name": "de la Cruz", "email": "de.cruz@example.com"}, False),
+    ({"name": "Sofia Khan", "website": "sofia.khan@example.com"}, False),  # no contact key
+])
+def test_email_rule_cases(obj, marked):
+    key = next(iter(obj))
+    assert _names.mark(key, obj, "").endswith(_names.EMAIL_MARK) is marked
+
+
+def test_a_name_in_its_email_needs_no_word_outside_the_dictionary(monkeypatch):
+    # Every word of "Sofia Khan" is a dictionary word (Sofia is a city, a
+    # khan a ruler), so the role rule left it to spaCy, which often missed it.
+    monkeypatch.setattr(detect, "_common_words", lambda: frozenset({"sofia", "khan"}))
+    seg = _seg("Sofia Khan", "name" + _names.ROLE_MARK)
+    detect._keyed_name(seg)
+    assert seg.results == []
+    seg = _seg("Sofia Khan", "name" + _names.EMAIL_MARK)
+    detect._keyed_name(seg)
+    assert seg.results == [("PERSON", 0, 10, detect._NER_SCORE, ())]
+    # The rest of the role rule stays: spaCy's organization or place, a name's shape.
+    seg = _seg("Rolls Royce", "name" + _names.EMAIL_MARK, other=True)
+    detect._keyed_name(seg)
+    assert seg.results == []
+    seg = _seg("Support Team", "name" + _names.EMAIL_MARK)
+    detect._keyed_name(seg)
+    assert seg.results == []
+
+
+@needs_presidio
+def test_names_in_their_email_are_found_in_a_table():
+    people = ["Sofia Khan", "Wei Chen", "Maria Chen", "Sofia Smith", "James Johnson"]
+    rows = [{"id": i, "name": n, "email": n.lower().replace(" ", ".") + "@example.com",
+             "plan": "pro"} for i, n in enumerate(people)]
+    persons = _persons(rows)
+    assert all(persons[n] == [(0, len(n))] for n in people)
+    out = redact_payload(rows, "external")
+    assert not any(n in str(out) for n in people)
+
+
 def test_span_skips_spaces_around_the_value():
     seg = _seg("  Helmar  ", "first_name")
     detect._keyed_name(seg)

@@ -34,6 +34,7 @@ import json
 import random
 import sys
 import time
+import unicodedata
 import zlib
 from pathlib import Path
 
@@ -89,6 +90,7 @@ NAMES_CASES = [
     ("customer_name", "full"), ("contact_name", "full"), ("cardholder_name", "full"),
     ("patient_name", "full"), ("employee_name", "full"), ("name+email", "full"),
     ("name+dob", "full"), ("customers[].name", "full"), ("name+email", "gretel_name"),
+    ("name+own_email", "full"), ("name+own_email", "gretel_name"),
     ("name", "full"), ("customer", "full"), ("owner", "full"), ("assignee", "full"),
     ("contact", "full"), ("author", "full"), ("user", "full"), ("agent", "full"),
     ("client", "full"), ("nombre", "full"), ("nom", "surname"), ("prenom", "given"),
@@ -98,6 +100,7 @@ NAMES_CASES = [
 OTHER_CASES = [
     ("name+website", "company"), ("name+email", "company"), ("name+population", "city"),
     ("name+price", "product"), ("name+email", "famous"), ("name", "famous"), ("customer", "famous"),
+    ("name+own_email", "company"), ("name+own_email", "famous"),
     ("name", "product"), ("name", "company"), ("name", "city"), ("customer", "company"),
     ("client", "company"), ("owner", "product"), ("assignee", "product"), ("user", "product"),
     ("author", "company"), ("full_name", "company"), ("customer_name", "company"),
@@ -148,6 +151,16 @@ def build_pools() -> dict[str, list[tuple[str, str]]]:
             "product": [("en", p) for p in PRODUCTS]}
 
 
+def own_email(value: str, rng: random.Random) -> str:
+    """An email address made from the words of ``value``."""
+    folded = unicodedata.normalize("NFKD", value.lower())
+    words = ["".join(c for c in w if "a" <= c <= "z") for w in folded.split()]
+    words = [w for w in words if w] or ["x"]
+    first, last = words[0], words[-1]
+    local = rng.choice([f"{first}.{last}", f"{first[0]}{last}", first, f"{first}_{last}"])
+    return f"{local}@example.org"
+
+
 def run_case(pools, split, key, pool, tables) -> tuple[int, int]:
     rng = random.Random(zlib.crc32(f"{key}|{pool}|{split}".encode()))
     if pool == "famous":
@@ -163,16 +176,20 @@ def run_case(pools, split, key, pool, tables) -> tuple[int, int]:
     if base.endswith("[].name"):
         parent, base = base.split("[]")[0], "name"
     fields = {
-        "email": lambda i: {"email": f"contact{i}@example.org"},
-        "dob": lambda i: {"date_of_birth": f"19{rng.randint(50, 99)}-0{rng.randint(1, 9)}-1{rng.randint(0, 9)}"},
-        "website": lambda i: {"website": f"https://example{i}.com"},
-        "population": lambda i: {"population": rng.randint(1000, 900000)},
-        "price": lambda i: {"price": round(rng.uniform(5, 500), 2)},
+        "email": lambda i, v: {"email": f"contact{i}@example.org"},
+        # An address made from the value's own words, as for a person at a
+        # company (sofia.khan@, skhan@, sofia@). For company names this is
+        # the worst case: a company usually writes from info@ or sales@.
+        "own_email": lambda i, v: {"email": own_email(v, rng)},
+        "dob": lambda i, v: {"date_of_birth": f"19{rng.randint(50, 99)}-0{rng.randint(1, 9)}-1{rng.randint(0, 9)}"},
+        "website": lambda i, v: {"website": f"https://example{i}.com"},
+        "population": lambda i, v: {"population": rng.randint(1000, 900000)},
+        "price": lambda i, v: {"price": round(rng.uniform(5, 500), 2)},
     }
     found = total = 0
     for _ in range(tables):
         picked = rng.sample(values, min(30, len(values)))
-        rows = [{"id": 1000 + i, base: v, **(fields[extra](i) if extra else {}),
+        rows = [{"id": 1000 + i, base: v, **(fields[extra](i, v) if extra else {}),
                  "status": rng.choice(["active", "pending", "closed"]),
                  "created": f"2024-0{rng.randint(1, 9)}-1{rng.randint(0, 9)}"}
                 for i, v in enumerate(picked)]

@@ -5,8 +5,8 @@ detection overlaps it. "off" is `TAINTWARD_KEY_NAMES=0` (spaCy alone, as in 0.3)
 
 | | off | on |
 |---|---:|---:|
-| names found under person keys | 30.9% | 88.5% |
-| other values flagged under person keys | 4.9% | 9.4% |
+| names found under person keys | 31.5% | 88.0% |
+| other values flagged under person keys | 4.8% | 10.6% |
 | values flagged under other keys | 4.3% | 4.3% |
 
 | group | key | values | count | off | on |
@@ -23,6 +23,8 @@ detection overlaps it. "off" is `TAINTWARD_KEY_NAMES=0` (spaCy alone, as in 0.3)
 | names | `name+dob` | full | 240 | 40.8% | 99.6% |
 | names | `customers[].name` | full | 240 | 42.1% | 93.3% |
 | names | `name+email` | gretel_name | 240 | 29.6% | 57.9% |
+| names | `name+own_email` | full | 240 | 40.8% | 95.0% |
+| names | `name+own_email` | gretel_name | 240 | 38.3% | 68.3% |
 | names | `name` | full | 240 | 39.6% | 39.6% |
 | names | `customer` | full | 240 | 35.0% | 95.0% |
 | names | `owner` | full | 240 | 44.6% | 94.2% |
@@ -46,6 +48,8 @@ detection overlaps it. "off" is `TAINTWARD_KEY_NAMES=0` (spaCy alone, as in 0.3)
 | other | `name+email` | famous | 90 | 7.8% | 35.6% |
 | other | `name` | famous | 90 | 10.0% | 10.0% |
 | other | `customer` | famous | 90 | 6.7% | 33.3% |
+| other | `name+own_email` | company | 240 | 3.3% | 9.6% |
+| other | `name+own_email` | famous | 90 | 6.7% | 56.7% |
 | other | `name` | product | 90 | 0.0% | 0.0% |
 | other | `name` | company | 240 | 5.8% | 5.8% |
 | other | `name` | city | 240 | 5.0% | 5.0% |
@@ -65,4 +69,4 @@ detection overlaps it. "off" is `TAINTWARD_KEY_NAMES=0` (spaCy alone, as in 0.3)
 | control | `plan` | product | 90 | 0.0% | 0.0% |
 | control | `title` | product | 90 | 0.0% | 0.0% |
 
-Run time 8 s.
+Run time 9 s.

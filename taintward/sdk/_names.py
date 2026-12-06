@@ -23,7 +23,9 @@ product. Founders' names make many companies look like people ("Hewlett
 Packard", "Rolls Royce"), so the value cannot decide. The other keys of the
 same object do (see ``mark``): ``{"name": ..., "date_of_birth": ...}`` is a
 person, ``{"name": ..., "ticker": ...}`` is not. Without such a key a plain
-``name`` value is left to spaCy alone, as before.
+``name`` value is left to spaCy alone, as before. A full name whose words
+make up the email address next to it (``"Sofia Khan"``, ``sofia.khan@``) is
+read as a role without the dictionary-word check (see ``_in_email``).
 
 detect.py runs this after spaCy, on every value whose key is one of these.
 """
@@ -94,6 +96,9 @@ completed verified authorized authorised
 # at the other keys of its object (see mark).
 NAME_MARK = "\x00"
 ROLE_MARK = "\x01"
+# A role whose value's words make up an email address next to it (see
+# _in_email): read as a role, without the dictionary-word check.
+EMAIL_MARK = "\x02"
 
 PLAIN_NAME_KEYS = frozenset(
     [v for w in ("name", "nombre", "nom", "nome", "naam", "namn")
@@ -126,7 +131,7 @@ def key_kind(key: str) -> str:
 def _key_kind(key: str) -> str:
     if key.endswith(NAME_MARK):
         return NAME
-    if key.endswith(ROLE_MARK):
+    if key.endswith(ROLE_MARK) or key.endswith(EMAIL_MARK):
         return ROLE
     folded = _fold(key)
     words = [w.lower() for w in _KEY_SPLIT.split(
@@ -209,8 +214,10 @@ def _field(key: str) -> str:
 def mark(key: str, obj, parent: str) -> str:
     """The key to use for the value of a plain name key ``key`` of ``obj``
     (a mapping) whose own key is ``parent``: ``key`` + NAME_MARK when another
-    key says the object is a person, ``key`` + ROLE_MARK when one says it is
-    likely one, else ``key`` unchanged (left to spaCy)."""
+    key says the object is a person, ``key`` + EMAIL_MARK when the value's
+    words make up an email address of the object, ``key`` + ROLE_MARK when
+    another key says it is likely a person, else ``key`` unchanged (left to
+    spaCy)."""
     thing = contact = False
     for k in obj:
         if k == key or not isinstance(k, str):
@@ -222,6 +229,8 @@ def mark(key: str, obj, parent: str) -> str:
             return key + NAME_MARK
         thing = thing or f == "thing"
         contact = contact or f == "contact"
+    if contact and _in_email(obj, key):
+        return key + EMAIL_MARK
     if thing:
         return key
     if contact:
@@ -232,6 +241,52 @@ def mark(key: str, obj, parent: str) -> str:
                 p.endswith("s") and key_kind(parent[:-1]) == ROLE):
             return key + ROLE_MARK
     return key
+
+
+# The part of an email address before the @, when the whole value is one.
+_EMAIL = re.compile(r"\s*([^@\s]{1,64})@[^@\s]+\.[A-Za-z]{2,}\s*")
+_LETTERS = re.compile(r"[a-z]+")
+
+
+def _in_email(obj, key: str) -> bool:
+    """The value of ``key`` is a full name whose words make up an email
+    address next to it, as in ``{"name": "Sofia Khan", "email":
+    "sofia.khan@example.com"}``. Then it names that person, even when every
+    word of it is also a dictionary word or a city, which the role rule
+    leaves to spaCy. The address must hold the first and the last word
+    ("sofia.khan", "khan_sofia", "sofiakhan"), or one of them with the
+    other's first letter ("skhan", "sofiak"), or be the first or the last
+    word alone ("sofia"). The rest of the role rule still applies: the
+    value must be shaped like a full name, and spaCy must not call it an
+    organization or a place ("Rolls Royce" with rolls.royce@)."""
+    value = obj.get(key)
+    if type(value) is not str or " " not in value:
+        return False
+    words: list[str] | None = None
+    for k, v in obj.items():
+        if k == key or type(v) is not str or "@" not in v:
+            continue
+        m = _EMAIL.fullmatch(v)
+        if m is None:
+            continue
+        if words is None:
+            low = value.lower() if value.isascii() else _plain(value)
+            words = ["".join(_LETTERS.findall(w)) for w in low.split()]
+            if not 2 <= len(words) <= 5 or len(words[0]) < 2 or len(words[-1]) < 2 or (
+                    words[0] in _PARTICLES or words[-1] in _PARTICLES):
+                return False
+        first, last = words[0], words[-1]
+        local = m.group(1).lower().split("+", 1)[0]
+        if not local.isascii():
+            local = _plain(local)
+        local = "".join(_LETTERS.findall(local))
+        if local in (first, last):
+            return True
+        if first in local and last in local and len(local) <= len(first) + len(last) + 2:
+            return True
+        if local in (first[0] + last, first + last[0], last + first[0], last[0] + first):
+            return True
+    return False
 
 
 # --- values -----------------------------------------------------------------

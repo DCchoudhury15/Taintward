@@ -11,7 +11,7 @@ how much sensitive data it finds, how often it raises a false alarm, and how
 much time it adds to every tool call. Everything here can be re-run from the
 `bench/` folder.
 
-Eight rounds of work are recorded here. Round 1 added JWT and private key
+Nine rounds of work are recorded here. Round 1 added JWT and private key
 recognizers. Round 2 (the "fast path") fixed the two problems round 1 found:
 detection was far too slow, and half of all clean payloads were flagged.
 Round 3 (gap G9) is about data outside the US formats and is measured on
@@ -24,7 +24,9 @@ finds names that sit alone under a JSON key, which spaCy mostly missed: see
 that pass through the MCP gateway: see
 [Round 7](#round-7-tool-results-through-the-gateway). Round 8 brings the
 same to JSON strings in the SDK and records what did not pay off for big
-files: see [Round 8](#round-8-json-strings-in-the-sdk).
+files: see [Round 8](#round-8-json-strings-in-the-sdk). Round 9 closes most
+of the gap round 8 left for names in tables: see
+[Round 9](#round-9-repeated-values-and-names-in-their-email).
 
 ## Summary
 
@@ -752,6 +754,9 @@ The rule was tuned on one half of the data and is reported on the other
 | other values flagged under person keys | 4.9% | 9.4% |
 | values flagged under other keys | 4.3% | 4.3% |
 
+(Round 9 added two cases to this benchmark; the totals in the results file
+now include them.)
+
 | key | off | on |
 |---|---:|---:|
 | `first_name`, `last_name`, `vorname`, `cognome` | 7 to 13% | 99 to 100% |
@@ -990,12 +995,99 @@ a big table.
 ### What is left
 
 * Names under a role key whose words are all dictionary words, see above.
-  A list of common given names would settle most of them.
+  Round 9 finds them when they make up the email next to them, and in a
+  table when spaCy finds them in any row.
 * On 1 MB of prose detection takes about 4.3 s here: spaCy about 2.5 s,
   the regex rules about 0.9 s, the key-word rules about 0.5 s. The regex
   and key-word rules that find nothing in long text (driver licence 181
   ms, IP address 143 ms per MB) could be skipped by stricter pre-checks,
   at most about 20% on long text.
+
+## Round 9: repeated values and names in their email
+
+Round 8 left names such as `Sofia Khan`, `Wei Chen` and `Maria Chen` raw on
+the span in big tables. Two causes, found by counting per row:
+
+* Every word of these names is an English dictionary word (Sofia is a
+  city, a khan a ruler), so the role rule of round 6 leaves them to spaCy.
+* spaCy reads every copy of a repeated value next to its own neighbours,
+  and its answer changes with them: in a 100 KB table it found `Sofia
+  Khan` in 1 of 11 rows. A name masked in one row and in the clear in the
+  next has leaked anyway.
+
+Per row, 6.5% of the names were raw at 100 KB. The round 8 table counts a
+name as raw when any of its copies is, which gives 21%.
+
+### What changed
+
+* **Copies share one answer.** Each copy of a value is still read by spaCy
+  next to its own neighbours. What it finds in any copy now counts for all
+  of them, and the value counts as an organization or a place only when
+  every copy says so. The name rule and the last step (overlaps, scores)
+  then run once per distinct value instead of once per copy, which is
+  where the time is saved.
+* **A name in its email.** A full name under a plain `name` (or
+  `displayName`) whose words make up an email address of the same object
+  is read without the dictionary-word check: the address holds the first
+  and the last word (`sofia.khan@`, `khan_sofia@`, `sofiakhan@`), one of
+  them with the other's first letter (`skhan@`, `sofiak@`), or the first
+  or the last word alone (`sofia@`). The rest of the role rule stays: the
+  value must be shaped like a full name, and spaCy calling the whole value
+  an organization or a place stops it.
+
+### Numbers
+
+The round 8 payload, back to back with the round 8 code, pinned to the two
+fast cores (`taskset -c 0-3`), median of five runs each:
+
+| tool result | round 8 | round 9 | names left raw on the span |
+|---|---:|---:|---|
+| 100 KB as JSON text | 129 ms | 113 ms | 21% to 0% |
+| 1 MB as JSON text | 1,158 ms | 1,066 ms | 25% to 0% |
+| 100 KB as rows (dicts) | 138 ms | 111 ms | |
+| 1 MB as rows (dicts) | 1,153 ms | 1,055 ms | |
+
+The same tables without the email key, so only the copies rule can help:
+names raw per row 11.2% to 10.1% at 10 KB, 6.4% to 3.1% at 100 KB, 6.5%
+to 1.1% at 1 MB. The benchmark builds every email from the name, so the
+email rule finds all of them there; real data is only partly like that.
+
+`bench/external/run_key_names.py` has two new cases for the email rule:
+outside labeled names and, as the worst case, labeled companies and the 59
+well-known companies and cities, each next to an address made from its own
+words. The other cases give the same numbers as round 8 (their address,
+`contact12@`, is not made from the value).
+
+| `name` next to an address made from its words | round 8 | round 9 |
+|---|---:|---:|
+| names (ai4privacy) | 94.2% | 95.0% |
+| names (gretel) | 64.6% | 68.3% |
+| companies (gretel), flagged | 6.7% | 9.6% |
+| well-known companies and cities, flagged | 40.0% | 56.7% |
+
+Of the gretel names still missed, 80 of 81 are not full names: one first
+name (`Sara`), a template field (`[Party A Name]`) or a mislabeled word.
+The companies and cities flagged are the worst case: dictionary words
+(`Cape Town`, `Morgan Stanley`) with an address such as `cape.town@`,
+which a real company rarely uses (it writes from `info@` at its own
+domain, and only the part before the @ is read). Totals in
+`bench/results/key_names.md` now include these cases.
+
+### Same results
+
+* The synthetic benchmark, gretel and ai4privacy give the same scores as
+  round 8; every floor is met.
+* The 6,105-result dump changed in 45 results with the switches on, all in
+  payloads where a value repeats: the round 8 benchmark payloads (names
+  found: 1, 9 and 57 more at 1 KB, 10 KB and 100 KB) and a test that puts
+  each gretel line in a payload twice, where 60 names and 23 places that
+  spaCy found in one copy are now found in both (`Alice Maria Lindström`,
+  `Olivia Thompson`, and also its false alarms such as `Bill` and
+  `Payer`). 2 hits were replaced by longer ones of the same text
+  (`Hazard` by `Hazard statement(s`). With the switches off the copies
+  rule still applies, so the same payloads change.
+* 12 changes that put the old behaviour back each make a test in
+  `tests/test_detect_speed.py` or `tests/test_key_names.py` fail.
 
 ## Regression guard
 

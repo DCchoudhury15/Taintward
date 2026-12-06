@@ -49,6 +49,14 @@
       71,
       240
     ],
+    "names|name+own_email|full": [
+      98,
+      240
+    ],
+    "names|name+own_email|gretel_name": [
+      92,
+      240
+    ],
     "names|name|full": [
       95,
       240
@@ -138,6 +146,14 @@
       90
     ],
     "other|customer|famous": [
+      6,
+      90
+    ],
+    "other|name+own_email|company": [
+      8,
+      240
+    ],
+    "other|name+own_email|famous": [
       6,
       90
     ],
@@ -263,6 +279,14 @@
       139,
       240
     ],
+    "names|name+own_email|full": [
+      228,
+      240
+    ],
+    "names|name+own_email|gretel_name": [
+      164,
+      240
+    ],
     "names|name|full": [
       95,
       240
@@ -355,6 +379,14 @@
       30,
       90
     ],
+    "other|name+own_email|company": [
+      23,
+      240
+    ],
+    "other|name+own_email|famous": [
+      51,
+      90
+    ],
     "other|name|product": [
       0,
       90
@@ -428,5 +460,5 @@
       90
     ]
   },
-  "seconds": 7.614890484022908
+  "seconds": 8.55852123099612
 }

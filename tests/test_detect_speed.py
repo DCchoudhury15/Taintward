@@ -261,8 +261,7 @@ def test_regex_rules_run_once_per_repeated_value(monkeypatch):
 @needs_presidio
 def test_every_copy_of_a_name_still_goes_to_spacy(monkeypatch):
     """spaCy's answer for a value depends on its neighbours in the packed
-    document, so copies are not merged for it: the result stays exactly what
-    it was before repeats were merged."""
+    document, so each copy is still read next to its own neighbours."""
     engine = detect._get_engine()
     got: list[str] = []
     orig = type(engine).run_ner
@@ -281,6 +280,55 @@ def test_every_copy_of_a_name_still_goes_to_spacy(monkeypatch):
     for t, dets in leaves:
         if t == note:  # each copy keeps the regex hit found on the first
             assert "US_SSN" in {d.entity_type for d in dets}
+
+
+@needs_presidio
+def test_what_spacy_finds_in_one_copy_counts_for_every_copy(monkeypatch):
+    """spaCy found "Sofia Khan" in 1 of 11 rows of a table and the other 10
+    went out in the clear. A hit in any copy now counts for all of them, and
+    the copies share one result, worked out once."""
+    engine = detect._get_engine()
+    if engine.nlp is None:
+        monkeypatch.setattr(engine, "nlp", object())
+    read: list[int] = []
+
+    def fake_spacy(self, segs):
+        copies = [s for s in segs if s.norm == "Wei Chen"]
+        read.append(len(copies))
+        copies[6].results.append(("PERSON", 0, 8, detect._NER_SCORE, ()))  # one copy of ten
+
+    finished: list[str] = []
+    real_finish = detect._finish
+
+    def count_finish(seg, threshold):
+        finished.append(seg.text)
+        return real_finish(seg, threshold)
+
+    monkeypatch.setattr(type(engine), "run_ner", fake_spacy)
+    monkeypatch.setattr(detect, "_finish", count_finish)
+    rows = [{"label": "Wei Chen", "plan": "pro"} for _ in range(10)]
+    detect.clear_cache()
+    leaves = detect.detect_leaves(rows)
+    detect.clear_cache()
+    assert read == [10]  # every copy is read
+    hits = [[(d.entity_type, d.start, d.end) for d in dets] for t, dets in leaves if t == "Wei Chen"]
+    assert hits == [[("PERSON", 0, 8)]] * 10
+    assert finished.count("Wei Chen") == 1  # not once per copy
+
+
+def test_copies_are_an_organization_only_when_every_copy_says_so():
+    seg = detect._Segment("Wei Chen", "customer")
+    seg.ner_other = True
+    plain, found = seg.copy(), seg.copy()
+    plain.ner_other = False
+    found.results.append(("PERSON", 4, 8, detect._NER_SCORE, ()))
+    detect._merge_copies(seg, [plain, found, found.copy()])
+    assert seg.ner_other is False
+    assert seg.results == [("PERSON", 4, 8, detect._NER_SCORE, ())]  # once
+    other = detect._Segment("Wei Chen", "customer")
+    other.ner_other = True
+    detect._merge_copies(other, [other.copy()])
+    assert other.ner_other is True
 
 
 def test_repeats_under_a_context_key_are_kept_apart():
