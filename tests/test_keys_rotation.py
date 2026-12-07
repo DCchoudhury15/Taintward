@@ -294,6 +294,10 @@ def test_rotation_during_seal_never_names_one_key_and_uses_another():
     ring = {K.key_id_for(k): k for k in keys}
     rings = [K.KeyRing("vault", K.key_id_for(k), ring) for k in keys]
     no_fpe = SimpleNamespace(fpe=None)
+    # Start on one of the two rings. The sealer's first key is in neither, so
+    # a row sealed before the first rotation could not be opened after it,
+    # which is right, but made this test fail now and then on a slow runner.
+    s._use(rings[0], no_fpe)
     stop, bad = threading.Event(), []
 
     def rotate():
