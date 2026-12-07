@@ -5,7 +5,7 @@ detection overlaps it. "off" is `TAINTWARD_KEY_NAMES=0` (spaCy alone, as in 0.3)
 
 | | off | on |
 |---|---:|---:|
-| names found under person keys | 31.5% | 88.0% |
+| names found under person keys | 31.6% | 88.0% |
 | other values flagged under person keys | 4.8% | 10.6% |
 | values flagged under other keys | 4.3% | 4.3% |
 
@@ -13,18 +13,18 @@ detection overlaps it. "off" is `TAINTWARD_KEY_NAMES=0` (spaCy alone, as in 0.3)
 |---|---|---|---:|---:|---:|
 | names | `first_name` | given | 240 | 12.5% | 100.0% |
 | names | `last_name` | surname | 240 | 10.8% | 100.0% |
-| names | `full_name` | full | 240 | 40.8% | 99.6% |
+| names | `full_name` | full | 240 | 41.2% | 99.6% |
 | names | `customer_name` | full | 240 | 41.2% | 97.1% |
 | names | `contact_name` | full | 240 | 42.1% | 100.0% |
 | names | `cardholder_name` | full | 240 | 41.2% | 99.2% |
 | names | `patient_name` | full | 240 | 37.9% | 99.6% |
 | names | `employee_name` | full | 240 | 40.4% | 100.0% |
 | names | `name+email` | full | 240 | 35.4% | 93.8% |
-| names | `name+dob` | full | 240 | 40.8% | 99.6% |
+| names | `name+dob` | full | 240 | 41.2% | 99.6% |
 | names | `customers[].name` | full | 240 | 42.1% | 93.3% |
-| names | `name+email` | gretel_name | 240 | 29.6% | 57.9% |
+| names | `name+email` | gretel_name | 240 | 30.4% | 57.9% |
 | names | `name+own_email` | full | 240 | 40.8% | 95.0% |
-| names | `name+own_email` | gretel_name | 240 | 38.3% | 68.3% |
+| names | `name+own_email` | gretel_name | 240 | 38.8% | 68.3% |
 | names | `name` | full | 240 | 39.6% | 39.6% |
 | names | `customer` | full | 240 | 35.0% | 95.0% |
 | names | `owner` | full | 240 | 44.6% | 94.2% |
@@ -69,4 +69,4 @@ detection overlaps it. "off" is `TAINTWARD_KEY_NAMES=0` (spaCy alone, as in 0.3)
 | control | `plan` | product | 90 | 0.0% | 0.0% |
 | control | `title` | product | 90 | 0.0% | 0.0% |
 
-Run time 9 s.
+Run time 7 s.

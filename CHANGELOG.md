@@ -27,6 +27,18 @@
   the TypeScript SDK, which has no spaCy, already found names under name
   keys.
 
+- A name after a greeting at the start of a text, a line or a sentence
+  (`Hallo Mircho,`, `Dear Ms. Okafor,`, `Sehr geehrte Frau Puiatti,`,
+  `Hi Priya and Wei,`, in the eight languages detection covers) is found.
+  spaCy missed many of these: rare names, one word, no sentence around
+  them. Groups, roles and sign-offs are left alone (`Dear Hiring
+  Manager,`, `Sehr geehrte Damen und Herren,`, `Liebe Grüße,`). On the
+  ai4privacy test sample names are found 60% of the time instead of 54%,
+  with fewer false ones (precision 0.82 instead of 0.80), and 118 more
+  examples have something found, with no new false alarm; German 0.58 to
+  0.68, French 0.64 to 0.73. gretel: names 0.48 to 0.49, no new false
+  alarm.
+
 - A value that comes more than once in one payload (the same customer on
   many rows) got spaCy's answer for each copy on its own, and spaCy's
   answer depends on the values next to it: in a 100 KB table it found
@@ -388,6 +400,16 @@
   1 KB takes about 3.0 ms instead of 3.5 ms; bigger payloads take about the
   same time as before, because the name rule above costs what this saves.
   Same results.
+
+- In a long value (2,000 characters or more), a regex recognizer whose
+  every match holds a digit, `@` or `:` scans only the parts around those
+  characters, as far as its longest match reaches (or the run of
+  non-space characters around them, for a match that cannot hold a
+  space), cut at whitespace. Same hits, checked on 1 MB of prose, 2,187
+  long texts from the outside data and 400 random texts. The pattern step
+  takes about a third less time on prose (1 MB: 1.2 to 0.8 s) and up to
+  60% less on text with few numbers; spaCy still takes most of the time,
+  so a whole call on long prose is about 5 to 10% faster.
 
 - Tables with repeated values are 8 to 20% faster: the name rule and the
   last step run once per distinct value instead of once per copy (100 KB:

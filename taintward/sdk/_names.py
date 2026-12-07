@@ -529,3 +529,107 @@ def _inflected(w: str, common: frozenset) -> bool:
             if len(stem) > 2 and stem[-1] == stem[-2] and stem[:-1] in common:
                 return True
     return False
+
+
+# --- names after a greeting ---------------------------------------------------
+
+# "Hallo Mircho,", "Dear Ms. Okafor,", "Sehr geehrte Frau Puiatti,": a letter,
+# an email or a chat message names the person it is written to. spaCy misses
+# many of these names on their own (rare names, one word, no sentence
+# around them). Only a greeting at the start of the text, of a line or of a
+# sentence counts, and the name must end the greeting (a comma, "!", ":" or
+# the end of the line follows). In Hindi and Telugu text only a name in Latin
+# letters is taken ("प्रिय Seny,"): there is no list here of the Hindi and
+# Telugu words a greeting names that are not a person ("प्रिय मित्र").
+_TITLES = (r"(?:mr|mrs|ms|miss|dr|prof|herr|frau|hr|fr|m|mme|mlle|sr|sra|srta|sig|sig\.ra|dott|"
+           r"dott\.ssa|heer|mevrouw|mevr|dhr|señor|señora|signor|signora|monsieur|madame)")
+_GREETING = re.compile(
+    r"(?:^|(?<=[\n.!?:\"'“«(।]))[ \t]*"
+    r"(?i:hi|hello|hey|dear|hallo|liebe[rs]?|sehr[ \t]+geehrte[rs]?(?:/r)?|guten[ \t]+tag|"
+    r"bonjour|salut|cher|ch[eè]re|chers|ciao|caro|cara|gentile|gentil[ei]|salve|buongiorno|"
+    r"hola|estimad[oa]s?|querid[oa]s?|buenos[ \t]+d[ií]as|beste|geachte|hoi|hej|k[äa]ra|"
+    r"b[äa]sta|प्रिय|नमस्ते|नमस्कार|ప్రియమైన|నమస్తే|నమస్కారం)"
+    r"[ \t]+(?i:" + _TITLES + r"\.?[ \t]+)?"
+    r"([^\W\d_][\w'’.-]*(?:[ \t]+[^\W\d_][\w'’.-]*){0,4})[ \t]*(?=[,!:\n]|$)")
+
+# Words a greeting names that are not a person's name: groups, roles, a
+# sign-off ("Liebe Grüße,"), voice assistants. Compared in lower case
+# without accents. The role and people words above and _PLACEHOLDERS count
+# too.
+_GREETING_STOP = frozenset("""
+sir sirs madam madame ladies gentlemen colleague colleagues friend friends there folks guys
+everybody world hiring manager managers team teams mom mum dad mother father mama papa grandma
+grandpa diary professor president director editor recruiter coach captain officer judge
+committee board admissions support sales billing hr
+damen herren zusammen alle leute kollegen kolleginnen kollege freunde eltern kinder nachbarn
+gemeinde mitglieder schuler teilnehmer teilnehmende mitarbeiter mitarbeitende gaste leser kunden
+geschaftsleitung mannschaft verein welt grusse gruss gruesse gruße gruß
+mesdames messieurs tous toutes amis collegues clients membres parents monde
+signore signori tutti colleghi amici clienti genitori mondo
+senores senoras todos amigos clientes companeros colegas padres mundo
+collega's collegas iedereen heren dames klanten ouders wereld groeten
+vanner kollegor alla kunder foraldrar varlden halsningar
+siri alexa cortana bixby google chatgpt gemini copilot assistant bot
+investor investors shareholder shareholders stakeholder stakeholders partner partners vendor
+vendors supplier suppliers contractor subscriber subscribers reader readers viewer viewers
+listener listeners visitor visitors donor donors sponsor sponsors volunteer volunteers landlord
+homeowner resident residents neighbor neighbors neighbour neighbours citizen citizens authority
+authorities regulator regulators auditor auditors commission helpdesk servicedesk
+kundin kundinnen anleger aktionar aktionare behorde kommission partnerin vermieter mieter
+mieterin bewohner versicherte versicherter versicherungsnehmer versicherungsnehmerin
+policyhouder polishouder verzekerde huurder aandeelhouder
+assure assuree souscripteur investisseur investisseurs actionnaire actionnaires locataire
+asegurado asegurada inversor inversores accionista accionistas inquilino
+assicurato assicurata investitore investitori azionista azionisti inquilina
+forsakringstagare investerare aktieagare hyresgast
+""".split())
+
+_GREETING_SCORE = 0.85  # the score spaCy's names get in detect.py
+
+
+# "Hi Priya and Wei,", "Dear Mr. Smith and Mrs. Jones,": each name on its
+# own; "Hi Priya and team," keeps Priya.
+_AND = re.compile(r"[ \t]+(?:and|und|et|y|e|en|och|&)[ \t]+")
+_TITLE = re.compile(_TITLES + r"\.?[ \t]+", re.IGNORECASE)
+
+
+def greeting_names(text: str) -> list[tuple[int, int]]:
+    """Spans of the names after a greeting in ``text``."""
+    out = []
+    for m in _GREETING.finditer(text):
+        a, b = m.span(1)
+        start = a
+        for part in [*_AND.finditer(text, a, b), None]:
+            end = part.start() if part is not None else b
+            title = _TITLE.match(text, start, end)
+            span = _greeting_name(text, title.end() if title else start, end)
+            if span is not None:
+                out.append(span)
+            start = part.end() if part is not None else b
+    return out
+
+
+def _greeting_name(text: str, a: int, b: int) -> tuple[int, int] | None:
+    """The span ``a:b`` when it holds one person's name, else None."""
+    value = text[a:b].rstrip(".")
+    got = _tokens(value)
+    if got is None:
+        return None
+    words, low = got
+    # "De Vries" and "Van Dijk" start with a particle written in capitals. A
+    # word in a script without capitals ("कमल") does not count (see above).
+    if _uncased(words[0]) or not _capitalized(words[0]) or all(_particle(w) for w in words):
+        return None
+    if not all(_capitalized(w) or _particle(w) for w in words):
+        return None
+    # Each word, and each part of a word joined by "-" ("IT-support").
+    plain = [x for w in words for x in [_plain(w), *_plain(w).split("-")] if x]
+    if any(p in _GREETING_STOP or p in _ROLE_WORDS or p in _PERSON_ROLES or p in _PEOPLE
+           or p in _PLACEHOLDERS for p in plain):
+        return None
+    return a, a + len(value)
+
+
+def greeting_name(text: str, key_words: str) -> list[tuple]:
+    """A context recognizer (see recognizers_extra.CONTEXT_RECOGNIZERS)."""
+    return [("PERSON", a, b, _GREETING_SCORE) for a, b in greeting_names(text)]

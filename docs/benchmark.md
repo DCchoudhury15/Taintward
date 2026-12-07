@@ -11,7 +11,7 @@ how much sensitive data it finds, how often it raises a false alarm, and how
 much time it adds to every tool call. Everything here can be re-run from the
 `bench/` folder.
 
-Nine rounds of work are recorded here. Round 1 added JWT and private key
+Ten rounds of work are recorded here. Round 1 added JWT and private key
 recognizers. Round 2 (the "fast path") fixed the two problems round 1 found:
 detection was far too slow, and half of all clean payloads were flagged.
 Round 3 (gap G9) is about data outside the US formats and is measured on
@@ -26,7 +26,9 @@ that pass through the MCP gateway: see
 same to JSON strings in the SDK and records what did not pay off for big
 files: see [Round 8](#round-8-json-strings-in-the-sdk). Round 9 closes most
 of the gap round 8 left for names in tables: see
-[Round 9](#round-9-repeated-values-and-names-in-their-email).
+[Round 9](#round-9-repeated-values-and-names-in-their-email). Round 10
+finds names after a greeting and scans long text in windows: see
+[Round 10](#round-10-names-after-a-greeting-and-long-text-in-windows).
 
 ## Summary
 
@@ -1088,6 +1090,132 @@ domain, and only the part before the @ is read). Totals in
   rule still applies, so the same payloads change.
 * 12 changes that put the old behaviour back each make a test in
   `tests/test_detect_speed.py` or `tests/test_key_names.py` fail.
+
+## Round 10: names after a greeting, and long text in windows
+
+The biggest miss left on outside data is names in running text: on the
+ai4privacy dev sample spaCy did not find 1,705 of 4,218 labeled names.
+Most are rare names (`Xhylishahe`, `Mircho`, `Biancarosa Milijanka`), so
+a list of common first names would not hold them. What many share is
+where they stand: right after a greeting, at the start of the text
+(`Hallo Mircho, ich habe ...`, `Sehr geehrte/r Sree Kouroche Puiatti,`).
+
+### What changed
+
+* **Names after a greeting** (`greeting_names` in
+  `taintward/sdk/_names.py`, run with the other context rules). A
+  greeting at the start of the text, of a line or of a sentence (`Hi`,
+  `Dear`, `Hallo`, `Liebe`, `Sehr geehrte`, `Bonjour`, `Cher`, `Ciao`,
+  `Gentile`, `Hola`, `Estimado`, `Beste`, `Geachte`, `Hej`, `Kära`,
+  `प्रिय`, `నమస్తే` and more), maybe a title (`Ms.`, `Frau`, `Mevrouw`),
+  then one to five capitalized words that end the greeting (a comma, `!`,
+  `:` or the end of the line follows). `Hi Priya and Wei,` gives two
+  names. Not taken: groups, roles and sign-offs (`Dear Hiring Manager,`,
+  `Hi Team,`, `Sehr geehrte Damen und Herren,`, `Estimado Cliente,`,
+  `Liebe Grüße,`, `Hey Siri,`; the role and people words of the key-name
+  rule count too), a word with a digit, a name in a script without
+  capitals (Hindi and Telugu names are taken only in Latin letters).
+* **Long text in windows.** Each regex recognizer whose every match holds
+  a digit, `@` or `:` already skipped values without one. In a value of
+  2,000 characters or more it now scans only the parts around those
+  characters: as far as its longest match reaches (up to 64 characters),
+  or, for a pattern that cannot match a space (email, IP address, date),
+  the run of non-space characters around them. Each part is cut at
+  whitespace, where `\b` and the edge of the text behave the same, and a
+  lookaround is allowed only when it cannot match whitespace either, so
+  it fails on both sides of a cut. A pattern with `^`, `$` or a
+  lookaround that can see a space is not cut. When the parts would cover
+  more than half of the value, or one would have to grow more than 512
+  characters to reach whitespace, the value is scanned whole.
+
+### Numbers
+
+Outside data, test sample (the rule was tuned on the dev sample):
+
+| | before | after |
+|---|---:|---:|
+| ai4privacy, names found (strict recall) | 0.54 | **0.60** |
+| ai4privacy, name precision | 0.80 | 0.82 |
+| ai4privacy, all classes: recall / precision | 0.48 / 0.82 | 0.51 / 0.83 |
+| ai4privacy, examples with something found | 2,378 | 2,496 |
+| ai4privacy, false alarms on examples with nothing to find | 33 | 33 |
+| gretel, names found / precision | 0.48 / 0.41 | 0.49 / 0.42 |
+| gretel, false alarms on examples with nothing to find | 137 | 137 |
+
+Names found per language on ai4privacy: German 0.58 to 0.68, French 0.64
+to 0.73, Dutch 0.57 to 0.67, English 0.46 to 0.51, Italian 0.67 to 0.71,
+Spanish 0.59 to 0.62, Hindi 0.44 to 0.46, Telugu the same. On the dev
+sample: names 0.55 to 0.60, precision 0.80 to 0.82.
+
+How it was kept honest: the rule and its word lists were written on the
+dev sample. The first test run flagged six salutations that are not
+people (`Dear Investor,`, `Dear Regulatory Authority,`, `Sehr geehrte
+Kundin,`, `Geachte Policyhouder,`, `Hoi IT-support,`,
+`Sponsoring-Kommission`), one of them a new false alarm on gretel (137 to
+138). The stop list then got a general list of salutation roles in all
+the languages (investor, shareholder, tenant, insured, authority and so
+on, not only those six) and the parts of hyphenated words. The numbers
+above are after that; ai4privacy did not change.
+
+The window rule, on the pattern step alone (the same hits both ways):
+
+| text | whole | windows |
+|---|---:|---:|
+| this page's 1 MB benchmark prose | 1.20 s | 0.79 s |
+| the project's documentation joined (468 KB) | 495 ms | 305 ms |
+| the license files of the installed packages (416 KB) | 332 ms | 135 ms |
+
+spaCy takes most of the time on prose (2.5 to 4 s per MB on this laptop)
+and swings by more than the saving from run to run, so a whole call on 1
+MB of prose is about 5 to 10% faster. JSON payloads and small calls do
+not change (their values are short); the greeting rule costs about 1
+microsecond per distinct value.
+
+`bench/results/external_ai4privacy.md` and `external_gretel.md` are
+written again with this code; they were last written in round 3, so they
+also hold the changes of rounds 4 to 9.
+
+### Same results
+
+* Windows: no difference in hits on the 1 MB benchmark prose, on 2,187
+  long texts joined from the outside data, on 400 random texts built to
+  break them (digits, `@`, `:`, IBANs, cards, phone numbers and IPv6
+  addresses next to letters, every kind of whitespace, runs of 700
+  characters without a space), on the documentation and on the license
+  files. `tests/test_detect_speed.py` runs the same check.
+* The 6,105-result dump changed in 108 results, all of them texts or
+  values with a greeting: names found (`Ciao Maxima,`), longer names
+  (`Camizzi Pavlousek` becomes `Bgm Simms Camizzi Pavlousek`, the title
+  included), and a place spaCy found that is now kept because a person is
+  next to it (round 3's rule for a place on its own).
+* The synthetic benchmark gives the same scores. The names-under-keys
+  benchmark is the same with the key rule on; with it off, a few more
+  names are found (31.5% to 31.6%): a full name whose first word is also a
+  greeting (`Cara`) gives its last name.
+* 17 changes that put the old behaviour back each make a test in
+  `tests/test_greeting_names.py` or `tests/test_detect_speed.py` fail.
+  One of these tests found a bug while it was written: a window that
+  reached the start or the end of the text through a run without spaces
+  made the value be scanned whole (slower, same hits).
+
+### Tried and dropped
+
+* **A list of common first names.** The names spaCy misses on the outside
+  data are mostly rare ones that no such list holds, and the public-domain
+  US list (Social Security baby names) refuses automated downloads.
+* **Speaker labels** (`Doni: Super, ...` at the start of a line): on the
+  dev sample 192 matches were names, but 108 were headings such as
+  `Subject:`, `From:`, `Telefono:`.
+
+### What is left
+
+* Names in running text without a greeting are still left to spaCy:
+  about 1,500 of the 1,705 dev misses.
+* The context rules that need a digit (national ids, id numbers after an
+  id word, phone numbers and street addresses written the European way)
+  still scan a long value whole: about 0.4 to 0.7 s per MB of prose. Each
+  looks for its own words around a number, so cutting them needs care per
+  rule.
 
 ## Regression guard
 

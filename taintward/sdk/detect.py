@@ -54,7 +54,7 @@ from collections.abc import Mapping  # not typing.Mapping: isinstance on that is
 from typing import Callable, Iterable, Iterator
 
 from taintward.core.doe import Sensitivity
-from taintward.sdk import _jsondoc, _lang, _names, _walk
+from taintward.sdk import _jsondoc, _lang, _names, _regex_need, _walk
 from taintward.sdk._regex_need import recognizer_need as _recognizer_need
 from taintward.sdk._regex_need import tester as _need_tester
 from taintward.sdk.envflags import env_flag
@@ -635,6 +635,71 @@ class _Piece:
         self.owner.results.append((etype, a + self.off, b + self.off, score, ctx))
 
 
+# A value shorter than this is scanned whole: cutting it gains little.
+_WINDOW_MIN = 2048
+# Give up on windows when one would grow this far to reach whitespace (a
+# long run of characters with no space, such as base64).
+_WINDOW_SNAP = 512
+_WS = _regex_need.SPACES
+
+
+def _windows(text: str, finder: re.Pattern, width: int) -> list[tuple[int, int]] | None:
+    """The parts of a long ``text`` a recognizer has to scan: around each run
+    of the characters it needs, ``width`` characters on each side (0: the
+    run of non-space characters around it), widened to whitespace or to the
+    ends of ``text``, overlapping ones merged. None when that would be most
+    of the text anyway, or when a window would have to grow far to reach
+    whitespace."""
+    n = len(text)
+    out: list[tuple[int, int]] = []
+    covered = 0
+    last_end = -1
+    for m in finder.finditer(text):
+        a, b = m.span()
+        if b + width <= last_end:
+            continue  # the last window already holds this one
+        a = max(0, a - width)
+        b = min(n, b + width)
+        lo = a - _WINDOW_SNAP  # the start of the text is as good as whitespace
+        while a > 0 and text[a - 1] not in _WS:
+            a -= 1
+            if a <= lo:
+                return None
+        hi = b + _WINDOW_SNAP
+        while b < n and text[b] not in _WS:
+            b += 1
+            if b >= hi:
+                return None
+        if out and a <= out[-1][1]:
+            pa, pb = out.pop()
+            covered -= pb - pa
+            a, b = pa, max(b, pb)
+        out.append((a, b))
+        covered += b - a
+        last_end = b
+        if covered > n // 2:
+            return None
+    return out
+
+
+def _windowed(segs: list, finder: re.Pattern, width: int) -> list:
+    """``segs`` with each long value replaced by its windows (see _windows)."""
+    out: list = []
+    for s in segs:
+        norm = s.norm
+        if len(norm) < _WINDOW_MIN:
+            out.append(s)
+            continue
+        wins = _windows(norm, finder, width)
+        if wins is None:
+            out.append(s)
+            continue
+        owner, off = s.owner, s.off
+        for a, b in wins:
+            out.append(_Piece(owner, off + a, off + b))
+    return out
+
+
 def _best_score(rec, has_context: bool) -> float:
     """Highest score a recognizer can ever give a match. A plain pattern
     recognizer with only weak patterns (US bank numbers at 0.05, passports
@@ -691,15 +756,25 @@ class _Engine:
         # of its patterns (tests/test_detect_speed.py checks both).
         self.needs: dict[int, str] = {}
         self.need_tests: dict[str, Callable[[str], bool]] = {}
+        # In a long value a recognizer with a need only scans the windows
+        # around the characters it needs (see _windowed): id -> window width
+        # (0: the run of non-space characters around them).
+        self.windows: dict[int, int] = {}
+        self.finders: dict[str, re.Pattern] = {}
         for r, _, _, _ in self.pattern_recs:
             if not getattr(r, "patterns", None) or _PatternRecognizer is None:
                 continue
             if (type(r).analyze is _PatternRecognizer.analyze
                     or type(r).__name__ in _NEED_SAFE_CUSTOM):
-                need = _recognizer_need([(pat.regex, r.global_regex_flags) for pat in r.patterns])
+                pats = [(pat.regex, r.global_regex_flags) for pat in r.patterns]
+                need = _recognizer_need(pats)
                 if need:
                     self.needs[id(r)] = need
                     self.need_tests[need] = _need_tester(need)
+                    width = _regex_need.bucket(_regex_need.window(pats))
+                    if width is not None:
+                        self.windows[id(r)] = width
+                        self.finders.setdefault(need, _regex_need.finder(need))
 
     # -- pattern recognizers -------------------------------------------------
     @staticmethod
@@ -750,7 +825,7 @@ class _Engine:
         noise = _noise_types
         joined_all = None
         joined_digits = None
-        joined_need: dict[str, tuple] = {}
+        joined_need: dict[object, tuple] = {}
         for rec, ents, ctx, best in self.pattern_recs:
             if all(e in noise for e in ents):
                 continue  # this recognizer only finds ignored types
@@ -763,6 +838,13 @@ class _Engine:
                     dsegs = [s for s in segs if _PHONE_HINT.search(s.norm)]
                     joined_digits = (dsegs, *self._join(dsegs))
                 group, text, starts = joined_digits
+                width = self.windows.get(id(rec))
+                if width is not None and not (ctx and getattr(rec, "SCORE", 1.0) < threshold):
+                    key = ("phone", width)
+                    if key not in joined_need:
+                        wsegs = _windowed(group, self.finders[self.needs[id(rec)]], width)
+                        joined_need[key] = (wsegs, *self._join(wsegs))
+                    group, text, starts = joined_need[key]
                 if ctx and getattr(rec, "SCORE", 1.0) < threshold:
                     # Its hits only count next to a context word (or under a
                     # context key), so only those parts of each value are
@@ -777,6 +859,13 @@ class _Engine:
                     nsegs = [s for s in segs if has(s.norm)]
                     joined_need[need] = (nsegs, *self._join(nsegs))
                 group, text, starts = joined_need[need]
+                width = self.windows.get(id(rec))
+                if width is not None:
+                    key = (need, width)
+                    if key not in joined_need:
+                        wsegs = _windowed(group, self.finders[need], width)
+                        joined_need[key] = (wsegs, *self._join(wsegs))
+                    group, text, starts = joined_need[key]
             else:
                 if joined_all is None:
                     joined_all = (segs, *self._join(segs))

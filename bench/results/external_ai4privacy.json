@@ -4,14 +4,14 @@
   "n_entities_all": 9604,
   "per_class": {
     "PERSON": {
-      "precision": 0.8036295951605398,
-      "recall": 0.5429594272076372,
-      "f1": 0.6480644909879132,
-      "n_pred": 2149,
+      "precision": 0.8215644820295983,
+      "recall": 0.5954653937947494,
+      "f1": 0.6904769280675012,
+      "n_pred": 2365,
       "n_gold": 4190,
-      "tp_pred": 1727,
-      "tp_gold": 2275,
-      "recall_any_type": 0.5873508353221957
+      "tp_pred": 1943,
+      "tp_gold": 2495,
+      "recall_any_type": 0.6357995226730311
     },
     "EMAIL": {
       "precision": 1.0,
@@ -24,14 +24,14 @@
       "recall_any_type": 0.9703196347031964
     },
     "PHONE": {
-      "precision": 1.0,
-      "recall": 0.6273291925465838,
-      "f1": 0.7709923664122137,
-      "n_pred": 420,
+      "precision": 0.9952830188679245,
+      "recall": 0.6304347826086957,
+      "f1": 0.7719187586728902,
+      "n_pred": 424,
       "n_gold": 644,
-      "tp_pred": 420,
-      "tp_gold": 404,
-      "recall_any_type": 0.6273291925465838
+      "tp_pred": 422,
+      "tp_gold": 406,
+      "recall_any_type": 0.6304347826086957
     },
     "CREDIT_CARD": {
       "precision": 1.0,
@@ -61,7 +61,7 @@
       "n_gold": 87,
       "tp_pred": 3,
       "tp_gold": 8,
-      "recall_any_type": 0.09195402298850575
+      "recall_any_type": 0.11494252873563218
     },
     "GOV_ID": {
       "precision": 1.0,
@@ -74,14 +74,14 @@
       "recall_any_type": 0.07670454545454546
     },
     "ADDRESS": {
-      "precision": 0.6619354838709678,
-      "recall": 0.3704819277108434,
-      "f1": 0.4750697369758433,
-      "n_pred": 775,
+      "precision": 0.6473489519112207,
+      "recall": 0.37650602409638556,
+      "f1": 0.4761041080983041,
+      "n_pred": 811,
       "n_gold": 1660,
-      "tp_pred": 513,
-      "tp_gold": 615,
-      "recall_any_type": 0.4686746987951807
+      "tp_pred": 525,
+      "tp_gold": 625,
+      "recall_any_type": 0.4746987951807229
     },
     "IP_ADDRESS": {
       "precision": null,
@@ -105,53 +105,53 @@
     }
   },
   "overall_strict": {
-    "precision": 0.8216427640156454,
-    "recall": 0.4837678936605317,
-    "f1": 0.6089798439317888,
-    "n_pred": 3835,
+    "precision": 0.8264483011488634,
+    "recall": 0.513420245398773,
+    "f1": 0.6333685355605335,
+    "n_pred": 4091,
     "n_gold": 7824,
-    "tp_pred": 3151,
-    "tp_gold": 3785
+    "tp_pred": 3381,
+    "tp_gold": 4017
   },
   "overall_any_type": {
-    "precision": 0.9332464146023468,
-    "recall": 0.5286298568507157,
-    "f1": 0.6749434657247905,
-    "n_pred": 3835,
+    "precision": 0.9369347347836715,
+    "recall": 0.5563650306748467,
+    "f1": 0.6981555003434803,
+    "n_pred": 4091,
     "n_gold": 7824,
-    "tp_pred": 3579,
-    "tp_gold": 4136
+    "tp_pred": 3833,
+    "tp_gold": 4353
   },
   "other_detector_types": {},
   "binary": {
     "text": {
-      "precision": 0.9862956810631229,
-      "recall": 0.6457313757476889,
-      "f1": 0.7804797896812355,
+      "precision": 0.9869513641755635,
+      "recall": 0.6786296900489397,
+      "f1": 0.804253262445626,
       "false_alarm_rate": 0.10248447204968944,
-      "tp": 2375,
+      "tp": 2496,
       "fp": 33,
-      "fn": 1303,
+      "fn": 1182,
       "tn": 289
     },
     "payload": {
-      "precision": 0.9862956810631229,
-      "recall": 0.6457313757476889,
-      "f1": 0.7804797896812355,
+      "precision": 0.9869513641755635,
+      "recall": 0.6786296900489397,
+      "f1": 0.804253262445626,
       "false_alarm_rate": 0.10248447204968944,
-      "tp": 2375,
+      "tp": 2496,
       "fp": 33,
-      "fn": 1303,
+      "fn": 1182,
       "tn": 289
     },
     "correct_span": {
-      "precision": 0.9860050890585241,
-      "recall": 0.632137030995106,
-      "f1": 0.7703777335984094,
+      "precision": 0.9867310012062727,
+      "recall": 0.66721044045677,
+      "f1": 0.7961070559610706,
       "false_alarm_rate": 0.10248447204968944,
-      "tp": 2325,
+      "tp": 2454,
       "fp": 33,
-      "fn": 1353,
+      "fn": 1224,
       "tn": 289
     }
   },
@@ -159,32 +159,32 @@
     "de": {
       "examples": 500,
       "strict": {
-        "precision": 0.8119001919385797,
-        "recall": 0.5244897959183673,
-        "f1": 0.6372890695758968,
-        "n_pred": 521,
+        "precision": 0.8269896193771626,
+        "recall": 0.5826530612244898,
+        "f1": 0.6836456358221517,
+        "n_pred": 578,
         "n_gold": 980,
-        "tp_pred": 423,
-        "tp_gold": 514
+        "tp_pred": 478,
+        "tp_gold": 571
       },
       "any_type": {
-        "precision": 0.8809980806142035,
-        "recall": 0.5612244897959183,
-        "f1": 0.685660741203471,
-        "n_pred": 521,
+        "precision": 0.8927335640138409,
+        "recall": 0.6163265306122448,
+        "f1": 0.7292159964061432,
+        "n_pred": 578,
         "n_gold": 980,
-        "tp_pred": 459,
-        "tp_gold": 550
+        "tp_pred": 516,
+        "tp_gold": 604
       },
       "recall_by_class": {
-        "PERSON": 0.5787545787545788,
+        "PERSON": 0.6813186813186813,
         "EMAIL": 0.9830508474576272,
         "PHONE": 0.6224489795918368,
         "CREDIT_CARD": 0.125,
         "IBAN": null,
         "SSN": 0.2222222222222222,
         "GOV_ID": 0.06521739130434782,
-        "ADDRESS": 0.4166666666666667,
+        "ADDRESS": 0.4226190476190476,
         "IP_ADDRESS": null,
         "SECRET": null
       },
@@ -201,38 +201,38 @@
         "SECRET": 0
       },
       "binary_text": {
-        "precision": 0.9842271293375394,
-        "recall": 0.6782608695652174,
-        "f1": 0.803088803088803,
+        "precision": 0.9853372434017595,
+        "recall": 0.7304347826086957,
+        "f1": 0.8389513108614232,
         "false_alarm_rate": 0.125,
-        "tp": 312,
+        "tp": 336,
         "fp": 5,
-        "fn": 148,
+        "fn": 124,
         "tn": 35
       }
     },
     "en": {
       "examples": 500,
       "strict": {
-        "precision": 0.8729016786570744,
-        "recall": 0.4295432458697765,
-        "f1": 0.5757618050709468,
-        "n_pred": 417,
+        "precision": 0.8769574944071589,
+        "recall": 0.45675413022351796,
+        "f1": 0.600660517916467,
+        "n_pred": 447,
         "n_gold": 1029,
-        "tp_pred": 364,
-        "tp_gold": 442
+        "tp_pred": 392,
+        "tp_gold": 470
       },
       "any_type": {
-        "precision": 0.988009592326139,
-        "recall": 0.4684159378036929,
-        "f1": 0.6355277769777036,
-        "n_pred": 417,
+        "precision": 0.9888143176733781,
+        "recall": 0.4965986394557823,
+        "f1": 0.6611546539623994,
+        "n_pred": 447,
         "n_gold": 1029,
-        "tp_pred": 412,
-        "tp_gold": 482
+        "tp_pred": 442,
+        "tp_gold": 511
       },
       "recall_by_class": {
-        "PERSON": 0.4604051565377532,
+        "PERSON": 0.5119705340699816,
         "EMAIL": 1.0,
         "PHONE": 0.6867469879518072,
         "CREDIT_CARD": 0.0,
@@ -256,45 +256,45 @@
         "SECRET": 0
       },
       "binary_text": {
-        "precision": 0.9965277777777778,
-        "recall": 0.6198704103671706,
-        "f1": 0.7643142476697736,
+        "precision": 0.9967320261437909,
+        "recall": 0.6587473002159827,
+        "f1": 0.7932379713914174,
         "false_alarm_rate": 0.02702702702702703,
-        "tp": 287,
+        "tp": 305,
         "fp": 1,
-        "fn": 176,
+        "fn": 158,
         "tn": 36
       }
     },
     "es": {
       "examples": 500,
       "strict": {
-        "precision": 0.7658802177858439,
-        "recall": 0.509375,
-        "f1": 0.6118308405936322,
-        "n_pred": 551,
+        "precision": 0.7665505226480837,
+        "recall": 0.5270833333333333,
+        "f1": 0.6246527992099253,
+        "n_pred": 574,
         "n_gold": 960,
-        "tp_pred": 422,
-        "tp_gold": 489
+        "tp_pred": 440,
+        "tp_gold": 506
       },
       "any_type": {
-        "precision": 0.9056261343012704,
-        "recall": 0.5729166666666666,
-        "f1": 0.7018373844442456,
-        "n_pred": 551,
+        "precision": 0.9076655052264808,
+        "recall": 0.5875,
+        "f1": 0.7133036208453495,
+        "n_pred": 574,
         "n_gold": 960,
-        "tp_pred": 499,
-        "tp_gold": 550
+        "tp_pred": 521,
+        "tp_gold": 564
       },
       "recall_by_class": {
-        "PERSON": 0.5895372233400402,
+        "PERSON": 0.6197183098591549,
         "EMAIL": 1.0,
         "PHONE": 0.5657894736842105,
         "CREDIT_CARD": 0.08333333333333333,
         "IBAN": null,
         "SSN": 0.0,
         "GOV_ID": 0.10588235294117647,
-        "ADDRESS": 0.41841004184100417,
+        "ADDRESS": 0.42677824267782427,
         "IP_ADDRESS": null,
         "SECRET": null
       },
@@ -311,45 +311,45 @@
         "SECRET": 0
       },
       "binary_text": {
-        "precision": 0.9769736842105263,
-        "recall": 0.6414686825053996,
-        "f1": 0.7744458930899609,
+        "precision": 0.9775641025641025,
+        "recall": 0.6587473002159827,
+        "f1": 0.7870967741935483,
         "false_alarm_rate": 0.1891891891891892,
-        "tp": 297,
+        "tp": 305,
         "fp": 7,
-        "fn": 166,
+        "fn": 158,
         "tn": 30
       }
     },
     "fr": {
       "examples": 500,
       "strict": {
-        "precision": 0.7930434782608695,
-        "recall": 0.5769656699889258,
-        "f1": 0.6679646808923403,
-        "n_pred": 575,
+        "precision": 0.802907915993538,
+        "recall": 0.6234772978959026,
+        "f1": 0.701906964610028,
+        "n_pred": 619,
         "n_gold": 903,
-        "tp_pred": 456,
-        "tp_gold": 521
+        "tp_pred": 497,
+        "tp_gold": 563
       },
       "any_type": {
-        "precision": 0.8817391304347826,
-        "recall": 0.6157253599114064,
-        "f1": 0.7251045309387142,
-        "n_pred": 575,
+        "precision": 0.8901453957996769,
+        "recall": 0.6578073089700996,
+        "f1": 0.7565401004809076,
+        "n_pred": 619,
         "n_gold": 903,
-        "tp_pred": 507,
-        "tp_gold": 556
+        "tp_pred": 551,
+        "tp_gold": 594
       },
       "recall_by_class": {
-        "PERSON": 0.6422413793103449,
+        "PERSON": 0.7306034482758621,
         "EMAIL": 1.0,
         "PHONE": 0.7073170731707317,
         "CREDIT_CARD": 0.1,
         "IBAN": null,
         "SSN": 0.25,
         "GOV_ID": 0.13953488372093023,
-        "ADDRESS": 0.455026455026455,
+        "ADDRESS": 0.4603174603174603,
         "IP_ADDRESS": null,
         "SECRET": null
       },
@@ -366,40 +366,40 @@
         "SECRET": 0
       },
       "binary_text": {
-        "precision": 0.9770773638968482,
-        "recall": 0.7461706783369803,
-        "f1": 0.8461538461538463,
+        "precision": 0.9782016348773842,
+        "recall": 0.7855579868708972,
+        "f1": 0.8713592233009709,
         "false_alarm_rate": 0.18604651162790697,
-        "tp": 341,
+        "tp": 359,
         "fp": 8,
-        "fn": 116,
+        "fn": 98,
         "tn": 35
       }
     },
     "hi": {
       "examples": 500,
       "strict": {
-        "precision": 0.8816901408450705,
-        "recall": 0.3961456102783726,
-        "f1": 0.5466706947499599,
-        "n_pred": 355,
+        "precision": 0.8846153846153846,
+        "recall": 0.4057815845824411,
+        "f1": 0.5563569057952514,
+        "n_pred": 364,
         "n_gold": 934,
-        "tp_pred": 313,
-        "tp_gold": 370
+        "tp_pred": 322,
+        "tp_gold": 379
       },
       "any_type": {
         "precision": 1.0,
-        "recall": 0.4336188436830835,
-        "f1": 0.6049290515309933,
-        "n_pred": 355,
+        "recall": 0.44325481798715205,
+        "f1": 0.6142433234421365,
+        "n_pred": 364,
         "n_gold": 934,
-        "tp_pred": 355,
-        "tp_gold": 405
+        "tp_pred": 364,
+        "tp_gold": 414
       },
       "recall_by_class": {
-        "PERSON": 0.44246031746031744,
+        "PERSON": 0.4583333333333333,
         "EMAIL": 1.0,
-        "PHONE": 0.5777777777777777,
+        "PHONE": 0.5888888888888889,
         "CREDIT_CARD": 0.07142857142857142,
         "IBAN": null,
         "SSN": 0.0,
@@ -422,44 +422,44 @@
       },
       "binary_text": {
         "precision": 1.0,
-        "recall": 0.5738758029978587,
-        "f1": 0.7292517006802721,
+        "recall": 0.588865096359743,
+        "f1": 0.7412398921832885,
         "false_alarm_rate": 0.0,
-        "tp": 268,
+        "tp": 275,
         "fp": 0,
-        "fn": 199,
+        "fn": 192,
         "tn": 33
       }
     },
     "it": {
       "examples": 500,
       "strict": {
-        "precision": 0.7932203389830509,
-        "recall": 0.6030042918454935,
-        "f1": 0.6851551795101568,
-        "n_pred": 590,
+        "precision": 0.7893030794165316,
+        "recall": 0.6233905579399142,
+        "f1": 0.696604095962263,
+        "n_pred": 617,
         "n_gold": 932,
-        "tp_pred": 468,
-        "tp_gold": 562
+        "tp_pred": 487,
+        "tp_gold": 581
       },
       "any_type": {
-        "precision": 0.9220338983050848,
-        "recall": 0.6738197424892703,
-        "f1": 0.7786235880792408,
-        "n_pred": 590,
+        "precision": 0.9254457050243112,
+        "recall": 0.6877682403433476,
+        "f1": 0.7890982667309137,
+        "n_pred": 617,
         "n_gold": 932,
-        "tp_pred": 544,
-        "tp_gold": 628
+        "tp_pred": 571,
+        "tp_gold": 641
       },
       "recall_by_class": {
-        "PERSON": 0.6727642276422764,
+        "PERSON": 0.7073170731707317,
         "EMAIL": 1.0,
         "PHONE": 0.7313432835820896,
         "CREDIT_CARD": 0.1,
         "IBAN": null,
         "SSN": 0.0,
         "GOV_ID": 0.2236842105263158,
-        "ADDRESS": 0.4780701754385965,
+        "ADDRESS": 0.4868421052631579,
         "IP_ADDRESS": null,
         "SECRET": null
       },
@@ -476,45 +476,45 @@
         "SECRET": 0
       },
       "binary_text": {
-        "precision": 0.9759036144578314,
-        "recall": 0.7216035634743875,
-        "f1": 0.8297055057618438,
+        "precision": 0.9765395894428153,
+        "recall": 0.7416481069042317,
+        "f1": 0.8430379746835444,
         "false_alarm_rate": 0.1568627450980392,
-        "tp": 324,
+        "tp": 333,
         "fp": 8,
-        "fn": 125,
+        "fn": 116,
         "tn": 43
       }
     },
     "nl": {
       "examples": 500,
       "strict": {
-        "precision": 0.8589211618257261,
-        "recall": 0.5115546218487395,
-        "f1": 0.6412154017892637,
-        "n_pred": 482,
+        "precision": 0.8634686346863468,
+        "recall": 0.5682773109243697,
+        "f1": 0.6854423234672247,
+        "n_pred": 542,
         "n_gold": 952,
-        "tp_pred": 414,
-        "tp_gold": 487
+        "tp_pred": 468,
+        "tp_gold": 541
       },
       "any_type": {
-        "precision": 0.9564315352697096,
-        "recall": 0.555672268907563,
-        "f1": 0.7029444404410176,
-        "n_pred": 482,
+        "precision": 0.959409594095941,
+        "recall": 0.6123949579831933,
+        "f1": 0.7475962546206905,
+        "n_pred": 542,
         "n_gold": 952,
-        "tp_pred": 461,
-        "tp_gold": 529
+        "tp_pred": 520,
+        "tp_gold": 583
       },
       "recall_by_class": {
-        "PERSON": 0.5727969348659003,
+        "PERSON": 0.6685823754789272,
         "EMAIL": 0.9803921568627451,
         "PHONE": 0.7083333333333334,
         "CREDIT_CARD": 0.0,
         "IBAN": null,
         "SSN": 0.07692307692307693,
         "GOV_ID": 0.03614457831325301,
-        "ADDRESS": 0.43005181347150256,
+        "ADDRESS": 0.45077720207253885,
         "IP_ADDRESS": null,
         "SECRET": null
       },
@@ -531,40 +531,40 @@
         "SECRET": 0
       },
       "binary_text": {
-        "precision": 0.9931506849315068,
-        "recall": 0.6196581196581197,
-        "f1": 0.7631578947368421,
+        "precision": 0.9938271604938271,
+        "recall": 0.688034188034188,
+        "f1": 0.8131313131313131,
         "false_alarm_rate": 0.0625,
-        "tp": 290,
+        "tp": 322,
         "fp": 2,
-        "fn": 178,
+        "fn": 146,
         "tn": 30
       }
     },
     "te": {
       "examples": 500,
       "strict": {
-        "precision": 0.8459302325581395,
-        "recall": 0.3527336860670194,
-        "f1": 0.49786780839788364,
-        "n_pred": 344,
+        "precision": 0.8485714285714285,
+        "recall": 0.35802469135802467,
+        "f1": 0.5035811383634927,
+        "n_pred": 350,
         "n_gold": 1134,
-        "tp_pred": 291,
-        "tp_gold": 400
+        "tp_pred": 297,
+        "tp_gold": 406
       },
       "any_type": {
-        "precision": 0.9941860465116279,
-        "recall": 0.3844797178130511,
-        "f1": 0.5545134731095624,
-        "n_pred": 344,
+        "precision": 0.9942857142857143,
+        "recall": 0.3897707231040564,
+        "f1": 0.560011067988029,
+        "n_pred": 350,
         "n_gold": 1134,
-        "tp_pred": 342,
-        "tp_gold": 436
+        "tp_pred": 348,
+        "tp_gold": 442
       },
       "recall_by_class": {
-        "PERSON": 0.42604501607717044,
+        "PERSON": 0.4340836012861736,
         "EMAIL": 0.7884615384615384,
-        "PHONE": 0.4342105263157895,
+        "PHONE": 0.4473684210526316,
         "CREDIT_CARD": 0.058823529411764705,
         "IBAN": null,
         "SSN": 0.0,
@@ -586,13 +586,13 @@
         "SECRET": 0
       },
       "binary_text": {
-        "precision": 0.9922480620155039,
-        "recall": 0.5676274944567627,
-        "f1": 0.7221438645980254,
+        "precision": 0.9923954372623575,
+        "recall": 0.5787139689578714,
+        "f1": 0.73109243697479,
         "false_alarm_rate": 0.04081632653061224,
-        "tp": 256,
+        "tp": 261,
         "fp": 2,
-        "fn": 195,
+        "fn": 190,
         "tn": 47
       }
     }
@@ -601,30 +601,30 @@
     "GIVENNAME": {
       "n": 3035,
       "class": "PERSON",
-      "recall_strict": 0.5057660626029654,
-      "recall_any_type": 0.5515650741350906,
+      "recall_strict": 0.5706754530477759,
+      "recall_any_type": 0.6105436573311367,
       "found_as": {
-        "PERSON": 1535,
-        "LOCATION": 143
+        "PERSON": 1732,
+        "LOCATION": 163
       }
     },
     "SURNAME": {
       "n": 1155,
       "class": "PERSON",
-      "recall_strict": 0.6406926406926406,
-      "recall_any_type": 0.6813852813852814,
+      "recall_strict": 0.6606060606060606,
+      "recall_any_type": 0.7021645021645022,
       "found_as": {
-        "PERSON": 740,
-        "LOCATION": 51
+        "PERSON": 763,
+        "LOCATION": 54
       }
     },
     "CITY": {
       "n": 659,
       "class": "ADDRESS",
-      "recall_strict": 0.34294385432473445,
-      "recall_any_type": 0.5250379362670713,
+      "recall_strict": 0.3566009104704097,
+      "recall_any_type": 0.5386949924127465,
       "found_as": {
-        "LOCATION": 222,
+        "LOCATION": 231,
         "PERSON": 127,
         "STREET_ADDRESS": 5
       }
@@ -632,10 +632,10 @@
     "TELEPHONENUM": {
       "n": 644,
       "class": "PHONE",
-      "recall_strict": 0.6273291925465838,
-      "recall_any_type": 0.6273291925465838,
+      "recall_strict": 0.6304347826086957,
+      "recall_any_type": 0.6304347826086957,
       "found_as": {
-        "PHONE_NUMBER": 404
+        "PHONE_NUMBER": 406
       }
     },
     "TIME": {
@@ -657,11 +657,11 @@
     "STREET": {
       "n": 440,
       "class": "ADDRESS",
-      "recall_strict": 0.5068181818181818,
-      "recall_any_type": 0.6045454545454545,
+      "recall_strict": 0.509090909090909,
+      "recall_any_type": 0.6068181818181818,
       "found_as": {
         "STREET_ADDRESS": 176,
-        "LOCATION": 110,
+        "LOCATION": 111,
         "PERSON": 68
       }
     },
@@ -701,10 +701,10 @@
       "n": 310,
       "class": null,
       "recall_strict": 0.0,
-      "recall_any_type": 0.33548387096774196,
+      "recall_any_type": 0.38387096774193546,
       "found_as": {
-        "PERSON": 89,
-        "LOCATION": 15
+        "PERSON": 104,
+        "LOCATION": 16
       }
     },
     "AGE": {
@@ -765,9 +765,10 @@
       "n": 87,
       "class": "SSN",
       "recall_strict": 0.09195402298850575,
-      "recall_any_type": 0.09195402298850575,
+      "recall_any_type": 0.11494252873563218,
       "found_as": {
         "ID_NUMBER": 5,
+        "PHONE_NUMBER": 2,
         "US_SSN": 2,
         "CH_AHV": 1
       }
@@ -809,15 +810,11 @@
       "PHONE format (d3).d7": 4
     },
     "ADDRESS": {
-      "address part: CITY": 313,
+      "address part: CITY": 304,
       "address part: BUILDINGNUM": 226,
-      "address part: STREET": 174,
+      "address part: STREET": 173,
       "address part: ZIPCODE": 169,
       "found as another type: PERSON": 163
-    },
-    "PERSON": {
-      "capitalized name missed by NER": 1729,
-      "found as another type: LOCATION": 186
     },
     "GOV_ID": {
       "GOV_ID format Ad7": 149,
@@ -833,6 +830,10 @@
       "GOV_ID format Ad6A": 15,
       "GOV_ID format Ad8": 14
     },
+    "PERSON": {
+      "capitalized name missed by NER": 1526,
+      "found as another type: LOCATION": 169
+    },
     "CREDIT_CARD": {
       "CREDIT_CARD fails its checksum (rejected on purpose)": 87,
       "CREDIT_CARD format d19": 4,
@@ -845,7 +846,7 @@
       "SSN format d3.d4.d4.d2": 5,
       "SSN format d12": 4,
       "SSN format d2 d2 d2 d2 Ad2 d1": 2,
-      "SSN format d3.d3.d4": 2,
+      "found as another type: PHONE_NUMBER": 2,
       "SSN format Aa-Aa-d2-A-d2-d1-A": 2,
       "SSN format d2.d2.d2.d2.Ad2.d1": 1,
       "SSN format d8Ad3": 1,
@@ -893,26 +894,6 @@
         "id": "5433457",
         "lang": "de",
         "label": "CITY",
-        "shape": "Aa"
-      }
-    ],
-    "PERSON | capitalized name missed by NER": [
-      {
-        "id": "5398876",
-        "lang": "de",
-        "label": "GIVENNAME",
-        "shape": "Aa"
-      },
-      {
-        "id": "5986219",
-        "lang": "de",
-        "label": "GIVENNAME",
-        "shape": "Aa Aa"
-      },
-      {
-        "id": "5936060",
-        "lang": "de",
-        "label": "GIVENNAME",
         "shape": "Aa"
       }
     ],
@@ -1002,6 +983,26 @@
         "lang": "en",
         "label": "TELEPHONENUM",
         "shape": "(d3)-d7"
+      }
+    ],
+    "PERSON | capitalized name missed by NER": [
+      {
+        "id": "5936060",
+        "lang": "de",
+        "label": "GIVENNAME",
+        "shape": "Aa"
+      },
+      {
+        "id": "5677454",
+        "lang": "de",
+        "label": "GIVENNAME",
+        "shape": "Aa"
+      },
+      {
+        "id": "5752130",
+        "lang": "de",
+        "label": "GIVENNAME",
+        "shape": "Aa"
       }
     ],
     "ADDRESS | found as another type: PERSON": [
@@ -2026,7 +2027,7 @@
         "shape": "d5.d5"
       }
     ],
-    "SSN | SSN format d3.d3.d4": [
+    "SSN | found as another type: PHONE_NUMBER": [
       {
         "id": "5707217",
         "lang": "en",
@@ -3414,14 +3415,6 @@
         "shape": "d4.d2-d3.d4"
       }
     ],
-    "PHONE | PHONE format d5 d3.d3.d4": [
-      {
-        "id": "5661868",
-        "lang": "hi",
-        "label": "TELEPHONENUM",
-        "shape": "d5 d3.d3.d4"
-      }
-    ],
     "PHONE | PHONE format (d2) d4.d4": [
       {
         "id": "5522805",
@@ -4020,14 +4013,6 @@
         "shape": "d3-d2.d3 d4"
       }
     ],
-    "PHONE | PHONE format d4 d3-d3-d4": [
-      {
-        "id": "5917112",
-        "lang": "te",
-        "label": "TELEPHONENUM",
-        "shape": "d4 d3-d3-d4"
-      }
-    ],
     "GOV_ID | GOV_ID format Ad2Ad1Ad1Ad1": [
       {
         "id": "5561483",
@@ -4153,14 +4138,17 @@
       "PERSON on GENDER/SEX": 1
     },
     "LOCATION": {
-      "LOCATION on GIVENNAME": 126,
-      "LOCATION on no label": 67,
-      "LOCATION on SURNAME": 37,
-      "LOCATION on GIVENNAME/SURNAME": 14,
+      "LOCATION on GIVENNAME": 145,
+      "LOCATION on no label": 69,
+      "LOCATION on SURNAME": 38,
+      "LOCATION on GIVENNAME/SURNAME": 15,
       "LOCATION on TITLE": 13,
+      "LOCATION on SURNAME/TITLE": 2,
       "LOCATION on GIVENNAME/TITLE": 1,
-      "LOCATION on GENDER": 1,
-      "LOCATION on EMAIL/GIVENNAME": 1
+      "LOCATION on GENDER": 1
+    },
+    "PHONE_NUMBER": {
+      "PHONE_NUMBER on SOCIALNUM": 2
     }
   },
   "false_positive_examples": {
@@ -4300,6 +4288,18 @@
         "shape": "Aa Aa Aa"
       }
     ],
+    "PHONE_NUMBER on SOCIALNUM": [
+      {
+        "id": "5707217",
+        "lang": "en",
+        "shape": "d3.d3.d4"
+      },
+      {
+        "id": "5975395",
+        "lang": "en",
+        "shape": "d3.d3.d4"
+      }
+    ],
     "PERSON on SEX": [
       {
         "id": "5679340",
@@ -4341,6 +4341,18 @@
         "shape": "Aa Aa"
       }
     ],
+    "LOCATION on SURNAME/TITLE": [
+      {
+        "id": "5539123",
+        "lang": "es",
+        "shape": "Aa Aa"
+      },
+      {
+        "id": "5786263",
+        "lang": "nl",
+        "shape": "Aa Aa a Aa"
+      }
+    ],
     "PERSON on GENDER": [
       {
         "id": "5655323",
@@ -4379,13 +4391,6 @@
         "shape": "Ad6A.aAaAa"
       }
     ],
-    "LOCATION on SURNAME/TITLE": [
-      {
-        "id": "5786263",
-        "lang": "nl",
-        "shape": "Aa Aa a Aa"
-      }
-    ],
     "PERSON on CITY/TITLE": [
       {
         "id": "6023247",
@@ -4413,41 +4418,41 @@
     "detect_text_ms": {
       "200-999 chars": {
         "n": 172,
-        "p50": 2.9063474939903244,
-        "p95": 5.362759497074872,
-        "p99": 7.6140488689997925,
-        "mean": 3.2592319667157934
+        "p50": 2.6204370078630745,
+        "p95": 4.479750461177895,
+        "p99": 5.1905688451370215,
+        "mean": 2.8504845148174436
       },
       "<200 chars": {
         "n": 3828,
-        "p50": 2.2759610001230612,
-        "p95": 3.922863141633567,
-        "p99": 5.005992345686536,
-        "mean": 2.374230260731333
+        "p50": 1.777057012077421,
+        "p95": 2.627755628782324,
+        "p99": 3.404013330000453,
+        "mean": 1.7959714761099224
       }
     },
-    "chars_per_second": 45278.225778901746,
-    "ms_per_kb_mean": 22.085671043805984
+    "chars_per_second": 59318.458905387204,
+    "ms_per_kb_mean": 16.8581588000288
   },
-  "seconds": 9.8,
+  "seconds": 7.5,
   "wrapped_latency": {
     "200-999 chars": {
       "n": 21,
-      "p50": 5.87574698147364,
-      "p95": 10.236292000627145,
-      "p99": 16.084214387228716
+      "p50": 4.7711090301163495,
+      "p95": 6.7680240026675165,
+      "p99": 11.805699195247147
     },
     "<200 chars": {
       "n": 279,
-      "p50": 3.8780749891884625,
-      "p95": 7.059035889687946,
-      "p99": 7.847207099548531
+      "p50": 3.1164270476438105,
+      "p95": 4.552112764213234,
+      "p99": 6.194390782620757
     },
     "all": {
       "n": 300,
-      "p50": 4.058584512677044,
-      "p95": 7.299293456890156,
-      "p99": 8.514163080544662
+      "p50": 3.2015990000218153,
+      "p95": 4.953977462719196,
+      "p99": 6.6149987449171
     }
   },
   "source": {

@@ -519,3 +519,168 @@ def test_finish_and_dedupe_shortcuts():
     # two hits of one type: the one inside the other with a lower score goes
     two = [("PERSON", 0, 4, 0.5, ()), ("PERSON", 0, 10, 0.85, ())]
     assert detect._dedupe(two) == [("PERSON", 0, 10, 0.85, ())]
+
+
+# --- windows in long values -------------------------------------------------------
+#
+# In a long value, a recognizer whose every match holds a digit (or "@", ":")
+# and is short, or holds no whitespace, only scans the windows around those
+# characters, widened to whitespace. The hits must be exactly those of a scan
+# of the whole value.
+
+@pytest.mark.parametrize("pattern,width", [
+    (r"\b\d{3}-\d{2}-\d{4}\b", 11),          # short: a width
+    (r"\d{3}\s\d{4}", 8),                     # a space inside is fine for a width
+    (r"\w+@\w+\.\w+", 0),                     # no limit, no whitespace: the run around "@"
+    (r"(?<![\w:])\d+(?![\w-])", 0),           # lookarounds that cannot match whitespace
+    (r"([-.])\d\1\d", 4),                     # a back reference looks inside the match
+    (r"^\d+", None), (r"\d+$", None), (r"\A\d", None),   # anchors depend on the cut
+    (r"(?<!\s)\d+", None), (r"(?<=a b)\d", None),        # lookarounds that see whitespace
+    (r"\d+ \d+", None),                       # no limit and may hold whitespace
+])
+def test_window_of_a_pattern(pattern, width):
+    assert _regex_need.window([(pattern, 0)]) == width
+
+
+def test_windows_are_cut_at_whitespace_and_merged():
+    text = "a" * 30 + " xx 123 yy " + "b" * 30 + " 45 " + "c " * 1500
+    finder = re.compile(r"\d+")
+    wins = detect._windows(text, finder, 2)
+    assert [text[a:b] for a, b in wins] == ["xx 123 yy", "b" * 30 + " 45 c"]
+    for a, b in wins:  # cut at whitespace or at the ends of the text
+        assert a == 0 or text[a - 1] in _regex_need.SPACES
+        assert b == len(text) or text[b] in _regex_need.SPACES
+    for m in finder.finditer(text):  # every digit with 2 characters on each side
+        assert any(a <= max(0, m.start() - 2) and min(len(text), m.end() + 2) <= b
+                   for a, b in wins)
+    # digits close together give one window, not two that overlap
+    close = " 12 x 34 " + "z " * 2000
+    assert len(detect._windows(close, finder, 8)) == 1
+
+
+def test_bucket_never_narrows_a_window():
+    assert _regex_need.bucket(None) is None and _regex_need.bucket(0) == 0
+    for width in range(1, 256):
+        assert _regex_need.bucket(width) >= width
+
+
+@pytest.mark.parametrize("pattern,samples", [
+    # digits 22 characters apart, spaces between
+    (r"\b\d{2}(?: [a-z]{3}){5} \d{2}\b", ["12 abc def ghi jkl mno 34", "12 abc def 34",
+                                         "x12 abc def ghi jkl mno 34"]),
+    # one long run with digits at both ends
+    (r"(?<![\w-])\d{3}[a-z]{30}\d(?![\w-])", ["123" + "b" * 30 + "4", "-123" + "b" * 30 + "4",
+                                              "123" + "b" * 29 + "4"]),
+    # no limit, no whitespace
+    (r"[a-z]+@[a-z]+\.[a-z]{2,}", ["maria@example.com", "x@y.z", "(ana@site.org)"]),
+    (r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,6}\b", ["DE89 3704 0044 0532 0130 00",
+                                                 "GB82WEST12345698765432", "DE89 37"]),
+])
+def test_windows_find_what_the_whole_text_finds(pattern, samples):
+    """The rule behind windows, without Presidio: every match of the pattern
+    over the whole text is found in the windows, at the same place."""
+    import random
+
+    rx = re.compile(pattern)
+    width = _regex_need.bucket(_regex_need.window([(pattern, 0)]))
+    assert width is not None
+    finder = _regex_need.finder(_regex_need.recognizer_need([(pattern, 0)]))
+    rng = random.Random(3)
+    filler = ["abc", "def", "ghi", "jkl", "mno", "the", "a" * 30, "zz-top", "Q", "\n", "x"]
+    found = 0
+    for _ in range(100):
+        words = [rng.choice(filler) for _ in range(rng.randint(500, 900))]
+        for _ in range(rng.randint(1, 6)):
+            words.insert(rng.randrange(len(words)), rng.choice(samples))
+        text = rng.choice([" ", "  ", "\t"]).join(words)
+        whole = [m.span() for m in rx.finditer(text)]
+        wins = detect._windows(text, finder, width)
+        assert wins is not None
+        windowed = [(a + m.start(), a + m.end()) for a, b in wins for m in rx.finditer(text[a:b])]
+        assert windowed == whole
+        found += len(whole)
+    assert found > 100
+
+
+def test_windows_reach_the_ends_of_the_text():
+    text = "x" * 100 + "7" + " filler" * 600 + " 8" + "y" * 100
+    wins = detect._windows(text, re.compile(r"\d+"), 20)
+    assert wins is not None and len(wins) == 2
+    assert wins[0][0] == 0 and wins[-1][1] == len(text)  # the x's and the y's are in
+    assert sum(b - a for a, b in wins) < 300
+
+
+def test_windows_give_up_where_they_would_not_help():
+    digit_in_blob = "q " * 1500 + "x" * 2000 + "7" + "y" * 2000
+    assert detect._windows(digit_in_blob, re.compile(r"\d+"), 20) is None   # no space nearby
+    dense = " ".join(str(i) for i in range(3000))
+    assert detect._windows(dense, re.compile(r"\d+"), 20) is None           # most of the text
+
+
+def _random_long_texts(n: int, seed: int) -> list[str]:
+    import random
+
+    rng = random.Random(seed)
+    alphabet = (list("0123456789") * 6 + list("@:.-/+()_ #,;'\"") + list(string.ascii_letters)
+                + [" "] * 8 + ["\n", "\t", "\x0b", "\x0c", "\r", "\xa0", " ", "\x1c", "é", "١"])
+    pieces = [lambda: f"{rng.randint(100, 899)}-{rng.randint(10, 99)}-{rng.randint(1000, 9999)}",
+              lambda: f"user{rng.randint(1, 99)}@ex{rng.choice(['', '-a', '.b'])}.com",
+              lambda: ".".join(str(rng.randint(0, 255)) for _ in range(4)),
+              lambda: rng.choice(["DE89 3704 0044 0532 0130 00", "4111 1111 1111 1111",
+                                  "(212) 736-5000", "212.736.5000", "fe80::1ff:fe23:4567:890a",
+                                  "2001:db8::", "0x1f2e3d4c5b6a7980"]),
+              lambda: "x" * rng.randint(100, 700) + str(rng.randint(0, 9)),
+              lambda: "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 40)))]
+    out = []
+    for _ in range(n):
+        parts: list[str] = []
+        size = rng.choice([2100, 3000, 6000])
+        while sum(map(len, parts)) < size:
+            parts.append(rng.choice(pieces[:-1])() if rng.random() < 0.5 else pieces[-1]())
+        out.append("".join(parts))
+    return out
+
+
+@needs_presidio
+def test_windows_give_the_same_hits_as_the_whole_value(monkeypatch):
+    engine = detect._get_engine()
+    assert engine.windows, "no recognizer uses windows"
+    texts = _random_long_texts(60, 7) + [
+        "Maria Garcia (maria.garcia@example.com) said: SSN on file 536-22-8491. " * 60,
+        ("Kontakt: +49 30 1234567, IBAN DE89 3704 0044 0532 0130 00, IP 10.0.0.1 "
+         + "lorem ipsum dolor " * 200) * 3,
+    ]
+
+    def hits(text: str, windows: dict) -> list:
+        monkeypatch.setattr(engine, "windows", windows)
+        seg = detect._Segment(text, "")
+        engine.run_patterns([seg], 0.5)
+        return sorted(seg.results)
+
+    on = dict(engine.windows)
+    found = 0
+    for text in texts:
+        whole = hits(text, {})
+        assert hits(text, on) == whole
+        found += len(whole)
+    assert found > 500
+
+
+@needs_presidio
+def test_a_long_value_is_scanned_only_around_its_digits(monkeypatch):
+    engine = detect._get_engine()
+    scanned: list[int] = []
+    real = type(engine)._match
+
+    def spy(rec, text):
+        if getattr(rec, "name", "") == "UsSsnRecognizer":
+            scanned.append(len(text))
+        return real(rec, text)
+
+    monkeypatch.setattr(type(engine), "_match", staticmethod(spy))
+    text = "no numbers in this sentence at all. " * 3000 + "SSN 536-22-8491 on file."
+    detect.clear_cache()
+    found = detect.detect_text(text)
+    detect.clear_cache()
+    assert any(d.entity_type == "US_SSN" for d in found)
+    assert scanned and max(scanned) < 200  # not the 108,000 characters of the value
