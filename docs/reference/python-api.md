@@ -89,6 +89,8 @@ are described in [SDK integrations](../integrations.md) instead of here.
         - key_names
         - set_json_text
         - json_text
+        - set_split_values
+        - split_values
         - Detection
         - detect_text
         - detect_mapping

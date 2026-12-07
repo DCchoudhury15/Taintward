@@ -201,6 +201,11 @@ tokenizer.reverse(row.ssn); // "234-12-1234"
   limit off) is not scanned: tools get `[SECRET]`, the model gets
   `<TOO_LARGE_1>`. A value a recognizer fails on is handled the same way
   (`<UNSCANNED_1>`).
+- **Values split across fields** (`{"ssn_area": "234", "ssn_group": "12",
+  "ssn_serial": "1234"}`, a card number as a list of groups, an AWS key in
+  two halves) are joined and found in objects and arrays, as in the Python
+  SDK (`TAINTWARD_SPLIT_VALUES=0` turns it off); inside a JSON string they
+  are not.
 - **Placeholders reveal type and count.** `<EMAIL_2>` tells the model there
   are two emails.
 

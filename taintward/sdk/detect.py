@@ -54,7 +54,7 @@ from collections.abc import Mapping  # not typing.Mapping: isinstance on that is
 from typing import Callable, Iterable, Iterator
 
 from taintward.core.doe import Sensitivity
-from taintward.sdk import _jsondoc, _lang, _names, _regex_need, _walk
+from taintward.sdk import _jsondoc, _lang, _names, _regex_need, _split, _walk
 from taintward.sdk._regex_need import recognizer_need as _recognizer_need
 from taintward.sdk._regex_need import tester as _need_tester
 from taintward.sdk.envflags import env_flag
@@ -206,6 +206,25 @@ def set_json_text(on: bool) -> None:
 def json_text() -> bool:
     """Are JSON strings read as JSON?"""
     return _json_text
+
+
+# A value split across JSON fields ({"ssn_area": "234", "ssn_group": "12",
+# "ssn_serial": "1234"}, a card number as a list of four groups, an AWS key
+# in two halves) is joined and checked, and its parts are marked (see
+# _split). Off: each part is read on its own, as in 0.3.
+_split_values = env_flag("TAINTWARD_SPLIT_VALUES", True)
+
+
+def set_split_values(on: bool) -> None:
+    """Find values split across JSON fields (``True``, the default) or not."""
+    global _split_values
+    _split_values = bool(on)
+    clear_cache()
+
+
+def split_values() -> bool:
+    """Are values split across JSON fields found?"""
+    return _split_values
 
 
 def fingerprint(value: str) -> str:
@@ -1472,15 +1491,19 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
     with its key as context (see _jsondoc); its detections are then given
     as spans of the document string."""
     docs: dict[int, list[_jsondoc.Part]] | None = None
+    split: dict[int, list] = {}
     if _json_text:
         for i, (text, key) in enumerate(items):
             c = text[:1]
             if (c == "{" or c == "[" or c.isspace()) and _jsondoc.looks_like(text):
-                doc_parts = _jsondoc.parts(text, key, _key_names)
+                groups: list | None = [] if _split_values else None
+                doc_parts = _jsondoc.parts(text, key, _key_names, groups)
                 if doc_parts is not None:
                     if docs is None:
                         docs = {}
                     docs[i] = doc_parts
+                    if groups:
+                        split[i] = groups
     if not docs:
         return _analyze_values(items, threshold)
     flat: list[tuple[str, str]] = []
@@ -1504,8 +1527,61 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
             for d in found:
                 a, b = _jsondoc.span(part, d.start, d.end)
                 dets.append(Detection(d.entity_type, a, b, d.score, d.sensitivity, d.fingerprint))
+        if i in split:
+            doc = docs[i]
+            for (etype, joined, ckey, idx), whole in zip(split[i], _split_ok(split[i])):
+                if whole is None:
+                    continue
+                for j in idx:
+                    a, b = _jsondoc.span(doc[j], 0, len(doc[j][0]))
+                    if not any(d.start <= a and b <= d.end for d in dets):
+                        dets.append(Detection(whole.entity_type, a, b, whole.score,
+                                              whole.sensitivity, whole.fingerprint))
         out.append(dets)
     return out
+
+
+# A part this short is not marked in a parsed payload: redaction finds a
+# value's detections by its text, so every equal value in the same call
+# would be masked too ("45" anywhere). Masking the longer parts is enough to
+# keep the value from being put back together. In a JSON string the parts
+# are marked by position, so all of them are.
+_SPLIT_MIN_PART = 3
+
+
+def _split_ok(cands: list) -> list[Detection | None]:
+    """Per candidate (entity type, joined value, key, ...): the detection of
+    its type that covers the whole joined value, or None."""
+    todo = list(dict.fromkeys((c[1], c[2]) for c in cands))
+    found = dict(zip(todo, _analyze_values(todo, 0.5)))
+    out: list[Detection | None] = []
+    for c in cands:
+        joined = c[1]
+        out.append(next((d for d in found[(joined, c[2])] if d.entity_type == c[0]
+                         and d.start == 0 and d.end == len(joined)), None))
+    return out
+
+
+def _mark_split(payload: object, items: list[tuple[str, str]],
+                results: list[list[Detection]]) -> None:
+    """Mark the parts of values split across fields in a parsed payload."""
+    cands = _split.find(payload)
+    if not cands:
+        return
+    by_text: dict[str, Detection] = {}
+    for (_, _, _, texts), whole in zip(cands, _split_ok(cands)):
+        if whole is None:
+            continue
+        for t in texts:
+            if len(t) >= _SPLIT_MIN_PART and t not in by_text:
+                by_text[t] = Detection(whole.entity_type, 0, len(t), whole.score,
+                                       whole.sensitivity, whole.fingerprint)
+    if not by_text:
+        return
+    for i, (text, _) in enumerate(items):
+        d = by_text.get(text)
+        if d is not None and not any(x.start == 0 and x.end == len(text) for x in results[i]):
+            results[i] = [*results[i], d]
 
 
 def _merge_copies(seg: _Segment, others: list[_Segment]) -> None:
@@ -1742,6 +1818,8 @@ def detect_leaves(payload: object) -> list[tuple[str, list[Detection]]]:
         return []
     try:
         results = _analyze(items, 0.5)
+        if _split_values:
+            _mark_split(payload, items, results)
     except Exception as exc:  # noqa: BLE001 - never crash the caller
         _degrade(exc, mode="broken")
         return []

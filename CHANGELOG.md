@@ -27,6 +27,20 @@
   the TypeScript SDK, which has no spaCy, already found names under name
   keys.
 
+- A value split across JSON fields is found: an SSN in parts
+  (`{"ssn_area": "234", "ssn_group": "12", "ssn_serial": "1234"}`), a card
+  number as a list of groups, an IBAN in pieces, an AWS key in two halves.
+  Sibling values whose keys share their first word, or the items of a short
+  list, are joined in order; when a recognizer finds the joined value whole
+  as one of these types (with its checks, and for an SSN or a card a word
+  for it in the keys), the parts are marked. In a parsed payload parts
+  shorter than 3 characters stay as they are, and another value in the same
+  call that equals a marked part is masked too. Synthetic benchmark: split
+  values 0 of 12 to 12 of 12, strict recall 0.96 to 0.99, no new false
+  alarm; outside data unchanged. Python and TypeScript;
+  `TAINTWARD_SPLIT_VALUES=0` or `detect.set_split_values(False)` turns it
+  off.
+
 - A name after a greeting at the start of a text, a line or a sentence
   (`Hallo Mircho,`, `Dear Ms. Okafor,`, `Sehr geehrte Frau Puiatti,`,
   `Hi Priya and Wei,`, in the eight languages detection covers) is found.
@@ -400,6 +414,13 @@
   1 KB takes about 3.0 ms instead of 3.5 ms; bigger payloads take about the
   same time as before, because the name rule above costs what this saves.
   Same results.
+
+- The context rules take about a third less time on long text (1 MB of
+  prose: 522 to 342 ms; this project's documentation: 240 to 167 ms) with
+  the same results: most of their patterns now read their first character
+  before looking back, so the regex engine can jump to the next place a
+  match can start, and the check for a password word uses its lower-case
+  twin on ASCII text.
 
 - In a long value (2,000 characters or more), a regex recognizer whose
   every match holds a digit, `@` or `:` scans only the parts around those

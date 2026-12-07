@@ -152,18 +152,33 @@ def nino_ok(code: str) -> bool:
 
 # Grouped numbers must stand alone: not the first 12 digits of a spaced card
 # number ("4111 1111 1111 1111") or a slice of a spaced IBAN.
-_ALONE_BEFORE = r"(?<![\w-])(?<!\d[ -])"
+# Most patterns in this file start with the class of their first character
+# and check what stands before it one character back ("[2-9](?<![\w-][2-9])"
+# instead of "(?<![\w-])[2-9]"). Both find the same matches, but a pattern
+# that starts with a lookbehind makes the regex engine try it at every
+# position, while one that starts with a character class lets it jump to the
+# next character that can start a match: 3 to 60 times faster on long text.
+# tests/test_regex_hoist.py compares each one with its plain form.
+
+
+def _alone_before(first: str) -> str:
+    """``first`` (one character class) standing alone: not after a word
+    character, a dash, or a digit and a space or dash."""
+    return rf"{first}(?<![\w-]{first})(?<!\d[ -]{first})"
+
+
 _ALONE_AFTER = r"(?![\w-])(?![ -]\d)"
-_AADHAAR = re.compile(_ALONE_BEFORE + r"[2-9]\d{3}([ -])\d{4}\1\d{4}" + _ALONE_AFTER)
-_AADHAAR_PLAIN = re.compile(r"(?<![\w-])[2-9]\d{11}(?![\w-])")
+_AADHAAR = re.compile(_alone_before("[2-9]") + r"\d{3}([ -])\d{4}\1\d{4}" + _ALONE_AFTER)
+_AADHAAR_PLAIN = re.compile(r"[2-9](?<![\w-][2-9])\d{11}(?![\w-])")
 _CF = re.compile(r"(?<![\w-])[A-Z]{6}[\dLMNPQRSTUV]{2}[ABCDEHLMPRST][\dLMNPQRSTUV]{2}"
                  r"[A-Z][\dLMNPQRSTUV]{3}[A-Z](?![\w-])", re.IGNORECASE)
-_DNI = re.compile(r"(?<![\w-])(?:\d{8}|[XYZ]\d{7})-?[A-Z](?![\w-])")
-_NIR = re.compile(_ALONE_BEFORE + r"[12] ?\d{2} ?\d{2} ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3} ?\d{2}"
+# eight digits and a letter, or X, Y or Z, seven digits and a letter
+_DNI = re.compile(r"[\dXYZ](?<![\w-][\dXYZ])\d{7}-?[A-Z](?![\w-])")
+_NIR = re.compile(_alone_before("[12]") + r" ?\d{2} ?\d{2} ?(?:\d{2}|2[AB]) ?\d{3} ?\d{3} ?\d{2}"
                   + _ALONE_AFTER)
-_AHV = re.compile(_ALONE_BEFORE + r"756[. ]?\d{4}[. ]?\d{4}[. ]?\d{2}" + _ALONE_AFTER)
-_NINO = re.compile(_ALONE_BEFORE + r"[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D]" + _ALONE_AFTER)
-_PAN = re.compile(r"(?<![\w-])[A-Z]{3}[PCHFATBLJG][A-Z]\d{4}[A-Z](?![\w-])")
+_AHV = re.compile(_alone_before("756") + r"[. ]?\d{4}[. ]?\d{4}[. ]?\d{2}" + _ALONE_AFTER)
+_NINO = re.compile(_alone_before("[A-Z]") + r"[A-Z] ?\d{2} ?\d{2} ?\d{2} ?[A-D]" + _ALONE_AFTER)
+_PAN = re.compile(r"[A-Z](?<![\w-][A-Z])[A-Z]{2}[PCHFATBLJG][A-Z]\d{4}[A-Z](?![\w-])")
 _AADHAAR_WORD = re.compile(r"(?i)aadhaa?r|\buid\b|आधार")
 
 _DIGIT_HINT = re.compile(r"\d{2}")
@@ -250,13 +265,19 @@ _ID_WORDS = (
 )
 _ID_WORD = re.compile(r"(?i)(?:" + _ID_WORDS + r")")
 # Short acronyms only count in capitals ("DNI", not "dni" inside a word).
-_ID_ACRONYM = re.compile(r"(?<![A-Za-z])(?:SSN|DNI|NIE|NIF|CNI|BSN|NIR|PAN|AHV|AVS|NINO|TIN|"
-                         r"CPF|PESEL|CURP|RUT|NHS)(?![A-Za-z])")
+_ID_ACRONYMS = ("SSN", "DNI", "NIE", "NIF", "CNI", "BSN", "NIR", "PAN", "AHV", "AVS", "NINO", "TIN",
+                "CPF", "PESEL", "CURP", "RUT", "NHS")
+_ID_ACRONYM = re.compile("(?:" + "|".join(rf"{a[0]}(?<![A-Za-z]{a[0]}){a[1:]}" for a in _ID_ACRONYMS)
+                         + r")(?![A-Za-z])")
 # An id: letters and digits, maybe split by spaces, dots, dashes or slashes,
 # with at least four digits. Upper case only, so words are not picked up.
+# (The first character is read first: then three more digits are needed
+# after a digit, four after a letter.)
 _ID_VALUE = re.compile(
-    r"(?<![\w./-])(?=[A-Z0-9./ -]*\d[A-Z0-9./ -]*\d[A-Z0-9./ -]*\d[A-Z0-9./ -]*\d)"
-    r"[A-Z0-9]{1,20}(?:[ ./-][A-Z0-9]{1,12}){0,5}(?![\w-]|[./][A-Z0-9])")
+    r"[A-Z0-9](?<![\w./-][A-Z0-9])"
+    r"(?:(?<=\d)(?=[A-Z0-9./ -]*\d[A-Z0-9./ -]*\d[A-Z0-9./ -]*\d)"
+    r"|(?<=[A-Z])(?=[A-Z0-9./ -]*\d[A-Z0-9./ -]*\d[A-Z0-9./ -]*\d[A-Z0-9./ -]*\d))"
+    r"[A-Z0-9]{0,19}(?:[ ./-][A-Z0-9]{1,12}){0,5}(?![\w-]|[./][A-Z0-9])")
 # A value that starts with a date ("2024-03-02 10:30", "02.03.2024 10").
 _STARTS_DATE = re.compile(r"(?:\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4})(?!\d)")
 _ID_WINDOW = 40
@@ -348,7 +369,7 @@ def keyed_id(text: str, key_words: str) -> list[tuple]:
 # Phone numbers
 # ---------------------------------------------------------------------------
 
-_INTL_PHONE = re.compile(r"(?<![\w+])\+\d{1,3}(?:[ .\-/]?\(?\d{1,5}\)?){1,7}(?!\w)")
+_INTL_PHONE = re.compile(r"\+(?<![\w+]\+)\d{1,3}(?:[ .\-/]?\(?\d{1,5}\)?){1,7}(?!\w)")
 _PHONE_WORD = re.compile(
     r"(?i)(?:phone|telephone|tel\b|tel\.|mobile|cell|fax|whatsapp|sms|contact|call\b|calling"
     r"|reach|dial|landline|hotline"
@@ -373,9 +394,14 @@ def _phone_key(key_words: str) -> bool:
 
 
 # A local number: starts with 0, or is written in groups ("(797) 230 2377").
+# (The first character is read first: "(" opens either form, "0" starts the
+# first, 1 to 9 the second.)
+_LOCAL_PHONE_0 = r"\d{1,4}\)?(?:[ .\-/]?\d{2,6}){1,5}"
+_LOCAL_PHONE_1 = r"\d{1,3}\)?(?:[ .\-/]\d{2,6}){2,5}"
 _LOCAL_PHONE = re.compile(
-    r"(?<![\w+.,/-])(?:\(?0\d{1,4}\)?(?:[ .\-/]?\d{2,6}){1,5}"
-    r"|\(?[1-9]\d{1,3}\)?(?:[ .\-/]\d{2,6}){2,5})(?![\w-]|[.,]\d)")
+    r"[(0-9](?<![\w+.,/-][(0-9])"
+    rf"(?:(?<=\()(?:0{_LOCAL_PHONE_0}|[1-9]{_LOCAL_PHONE_1})|(?<=0){_LOCAL_PHONE_0}"
+    rf"|(?<=[1-9]){_LOCAL_PHONE_1})(?![\w-]|[.,]\d)")
 _PHONE_WINDOW = 40
 
 
@@ -494,6 +520,7 @@ _SECRET_WORDS = (r"password|passwort|passwd|kennwort|mot\s+de\s+passe|contraseñ
                  r"|api[\s_-]?nyckel|clé\s+api|clave\s+api|chiave\s+api|api[\s_-]?sleutel"
                  r"|secret[\s_-]?key|access[\s_-]?key|access[\s_-]?token|auth[\s_-]?token")
 _SECRET_WORD = re.compile(r"(?i)" + _SECRET_WORDS)
+_SECRET_WORD_LOW = _lower_twin(_SECRET_WORD)
 # "Password: x", "Passwort = x", "wachtwoord is x", "API key utilizzata: x".
 _INLINE_SECRET = re.compile(
     r"(?i)(?:" + _SECRET_WORDS + r")(?:[ \t]+\w{1,12})?[ \t]*(?::|=|[ \t](?:is|ist|est|es|è|är|lautet))"
@@ -518,7 +545,7 @@ def _secret_like(value: str) -> bool:
 def inline_secret(text: str, key_words: str) -> list[tuple]:
     """A password or API key written after its label in running text, or
     inside an XML element named like one."""
-    if not _SECRET_WORD.search(text) and "<" not in text:
+    if "<" not in text and not _has(_SECRET_WORD, _SECRET_WORD_LOW, text, _ascii_lower(text)):
         return []
     out = []
     for m in _INLINE_SECRET.finditer(text):

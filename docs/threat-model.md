@@ -278,7 +278,7 @@ them, but in `redact` mode the value itself goes through.
 | URL encoding | `alice.lee%40example.com` | not detected |
 | spelled out or obfuscated | `alice.lee [at] example [dot] com`, "two three four one two ..." | not detected |
 | homoglyphs that NFKC does not fold | an AWS key with a Cyrillic `I` (U+0406) | not detected. Fullwidth digits and zero-width characters **are** handled (`_normalize_for_detection`) |
-| split across fields | `{"ssn_area": "234", "ssn_group": "12", "ssn_serial": "1234"}` | not detected, forwarded unchanged to `external` (`docs/benchmark.md`, 0 of 12) |
+| split across fields | `{"ssn_area": "234", "ssn_group": "12", "ssn_serial": "1234"}` | detected since 0.4 when the parts sit under keys that share their first word, or in a list of 2 to 8, and the joined value is an SSN, a card number, an IBAN or an AWS key with a word for it in the keys where needed (`taintward/sdk/_split.py`, `tests/test_split_values.py`; 12 of 12 in `docs/benchmark.md`). Not detected: parts with separators in them, under unrelated keys, or of other types |
 | split across calls | first half in one call, second half in the next | not detected per call; chain taint does not help if neither half is found |
 | bare 9-digit SSN with no SSN word nearby | `ref 234121234` | not detected on purpose (looks like an order number) |
 | lower-case names, names in non-Latin scripts | `please email john smith`, `Иван Петров` | not detected in text: NER only runs on text with a capitalized Latin word (`_CAPITALIZED`). Under a name key (`{"full_name": "john smith"}`, `{"first_name": "Иван"}`) they are found by the key since 0.4 |

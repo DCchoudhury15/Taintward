@@ -122,7 +122,9 @@ def plain_ssn(text: str, key_words: str) -> list[tuple]:
 
 # Digits written one by one with spaces (and maybe " - ") between them.
 _SPACED_HINT = re.compile(r"\d {1,3}\d")
-_SPACED_RUN = re.compile(r"(?<![\w+])(?:\+ ?)?\d(?:(?: {1,3}- {1,3}| {1,3})\d){8,18}(?![\w])")
+# (Read "+" or the first digit first, then look back; see recognizers_intl.)
+_SPACED_RUN = re.compile(r"[+\d](?<![\w+][+\d])(?:(?<=\+) ?\d)?(?<=\d)"
+                         r"(?:(?: {1,3}- {1,3}| {1,3})\d){8,18}(?![\w])")
 _SPACED_SSN = re.compile(r"(\d{3})-(\d{2})-(\d{4})")
 _SPACED_PHONE = re.compile(r"\+\d{1,3}(?: \d{1,5}){1,4}|\d{3}-\d{3}-\d{4}")
 

@@ -127,8 +127,8 @@ How these were measured: [benchmark](docs/benchmark.md) ·
   wrap is not seen.
 - It does not stop prompt injection. It limits what an injected instruction
   can get out.
-- A value that is encoded, split across fields or in a format it does not
-  know can slip past.
+- A value that is encoded, split across fields in a way it does not
+  recognize, or in a format it does not know can slip past.
 
 Every known gap, and a checklist for production:
 [threat model](docs/threat-model.md).

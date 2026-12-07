@@ -11,7 +11,7 @@ how much sensitive data it finds, how often it raises a false alarm, and how
 much time it adds to every tool call. Everything here can be re-run from the
 `bench/` folder.
 
-Ten rounds of work are recorded here. Round 1 added JWT and private key
+Eleven rounds of work are recorded here. Round 1 added JWT and private key
 recognizers. Round 2 (the "fast path") fixed the two problems round 1 found:
 detection was far too slow, and half of all clean payloads were flagged.
 Round 3 (gap G9) is about data outside the US formats and is measured on
@@ -29,6 +29,8 @@ of the gap round 8 left for names in tables: see
 [Round 9](#round-9-repeated-values-and-names-in-their-email). Round 10
 finds names after a greeting and scans long text in windows: see
 [Round 10](#round-10-names-after-a-greeting-and-long-text-in-windows).
+Round 11 finds values split across JSON fields and makes the context rules
+faster: see [Round 11](#round-11-values-split-across-fields-and-faster-context-rules).
 
 ## Summary
 
@@ -171,8 +173,9 @@ Evasion cases (any-type hit rate):
 | split across JSON fields | 6/12 (noise hits only) | 0/12 |
 
 The split-field number went down, but the 6 "hits" before were all
-`DATE_TIME` or `ORGANIZATION` noise on a fragment, not real catches. This
-case is still not handled (see "Still weak").
+`DATE_TIME` or `ORGANIZATION` noise on a fragment, not real catches. Round
+11 handles this case: 12/12 (see
+[Round 11](#round-11-values-split-across-fields-and-faster-context-rules)).
 
 ### What the recall change hides
 
@@ -338,7 +341,8 @@ no longer shifts every later offset.
 ## Still weak
 
 1. **Values split across JSON fields** (`ssn_area`/`ssn_group`/`ssn_serial`,
-   a card in four parts, an AWS key in two halves): 0 of 12. Joining sibling
+   a card in four parts, an AWS key in two halves): 0 of 12. Fixed in round
+   11 (12 of 12). Joining sibling
    fields whose keys share a prefix would catch most of them.
 2. **Plain 9-digit SSNs with no SSN word** (`member_ref: "547915995"`,
    "Please verify 259213629"): 3 of 7 still missed. Without context they look
@@ -1215,7 +1219,100 @@ also hold the changes of rounds 4 to 9.
   id word, phone numbers and street addresses written the European way)
   still scan a long value whole: about 0.4 to 0.7 s per MB of prose. Each
   looks for its own words around a number, so cutting them needs care per
-  rule.
+  rule. Round 11 made them faster another way.
+
+## Round 11: values split across fields, and faster context rules
+
+A value stored in parts was the first item under "Still weak": 0 of the 12
+split cases in the synthetic benchmark were found, because no part is
+sensitive on its own. Round 11 joins the parts. It also makes the context
+rules faster on long text, the item round 10 left.
+
+### What changed
+
+* **Split values** (`taintward/sdk/_split.py`, and
+  `packages/taintward-js/src/detect/split.ts` for the TypeScript SDK). A
+  group is either sibling values whose keys share their first word
+  (`ssn_area`, `ssn_group`, `ssn_serial`: "ssn"; `part1`, `part2`: "part"),
+  or the items of a list of 2 to 8. Every part must be 1 to 12 letters or
+  digits (a number counts). The parts are joined in their order and the
+  joined value is run through the recognizers; the parts are marked only
+  when it is found whole as a US SSN, a card number, an IBAN or an AWS
+  key, with the checks those recognizers make (SSN rules, Luhn, the IBAN
+  check digits). An SSN or a card number also needs a word for it in the
+  keys (`ssn`, `social`, `card`, `pan`, `cc`, `credit`, `tarjeta`, ...), so
+  a list of four years or four PINs is never called a card. In a JSON
+  string the parts are marked where they stand. In a parsed payload
+  redaction finds a value's detections by its text, so a part shorter than
+  3 characters is left as it is (masking the others already keeps the value
+  from being put back together), and another value in the same call that
+  equals a marked part is masked too. `TAINTWARD_SPLIT_VALUES=0` or
+  `detect.set_split_values(False)` turns it off.
+* **Faster context rules.** Most of their patterns started with a
+  lookbehind (`(?<![\w-])[2-9]\d{3}...`), which makes Python's regex engine
+  try the lookbehind at every position. They now read their first
+  character and then look back one character further
+  (`[2-9](?<![\w-][2-9])\d{3}...`): the same matches, but the engine jumps
+  to the next character that can start one. Done for the national ids
+  (Aadhaar, DNI/NIE, NIR, AHV, NINO, PAN), id acronyms, id values, phone
+  numbers and spaced digit runs; the Italian fiscal code pattern is case
+  insensitive and got slower that way, so it was left as it was. The check
+  for a password or API key word now uses its lower-case twin on ASCII
+  text, as the id and phone words already did.
+
+### Numbers
+
+Synthetic benchmark (the split rule was written for the shapes it has, so
+the outside data and the dump below are the check against false alarms):
+
+| | before | after |
+|---|---:|---:|
+| split across JSON fields | 0/12 | **12/12** |
+| strict recall | 0.96 | **0.99** |
+| strict precision | 0.96 | 0.96 |
+| US_SSN / CREDIT_CARD / AWS_ACCESS_KEY recall | 0.81 / 0.90 / 0.85 | 0.91 / 1.00 / 1.00 |
+| false alarms on the 108 hard negatives | 0 | 0 |
+
+Outside data (test sample) and the names-under-keys benchmark: the same
+scores as round 10, so no new false alarm there.
+
+Context rules alone, same machine, old and new code in one process:
+
+| text | before | after |
+|---|---:|---:|
+| 1 MB benchmark prose | 522 ms | 342 ms |
+| this project's documentation (468 KB) | 240 ms | 167 ms |
+
+Single patterns on 1 MB: Aadhaar 36 to 7 ms, NIR 28 to 5 ms, AHV 21 to
+0.3 ms, DNI 33 to 11 ms. A whole call on 1 MB of prose varies by more than
+this saving from run to run (spaCy takes most of it), so no number is given
+for it. The split rule adds about 14 ms per MB of table rows (one walk of
+the payload); a 1 MB table took 770 ms without it and 782 ms with it, within
+noise.
+
+### Same results
+
+* Every changed pattern finds exactly what its old form found: checked on
+  40,000 random texts built to hit the edges (digits next to letters,
+  dashes, spaces, brackets, plus signs, non-ASCII digits and letters that
+  fold to ASCII), about 240,000 matches, and on the eight rule functions
+  with and without key words. `tests/test_regex_hoist.py` keeps the old
+  forms and runs the same check.
+* The result dump changed in the 12 split cases only (all their views:
+  payload, JSON text, redaction, masking).
+* Of 23 changes that put the old behaviour back or break a check, 21 make a
+  test fail. The other two change no result: one lets a phone branch
+  start with 0, which the branch before it already covers, and one drops
+  the check that the joined value is found whole, which no recognizer
+  can fail today for these shapes (it stays as a guard).
+
+### What is left
+
+* Parts with separators (`"4111-1111"` and `"1111-1111"`), parts under
+  keys with nothing in common, and parts spread over separate calls are not
+  joined.
+* The street address rule (about 80 ms per MB of prose) could not be made
+  faster this way: its matches have no fixed length.
 
 ## Regression guard
 

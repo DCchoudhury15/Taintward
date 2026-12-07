@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { CONTEXT_RECOGNIZERS } from "./context.js";
 import { normalizeForDetection, type Normalized } from "./normalize.js";
 import { EXACT_SECRET_TYPES, PATTERN_RECOGNIZERS, SECRET_TYPES, type RawHit } from "./patterns.js";
+import { findSplit } from "./split.js";
 
 export type Sensitivity = "pii" | "secret";
 
@@ -278,7 +279,39 @@ export function detectPayload(payload: unknown): Map<string, Detection[]> {
       for (const d of dets) if (!have.has(`${d.entityType}:${d.start}:${d.end}`)) prev.push(d);
     }
   }
+  if (splitValues()) markSplit(payload, found);
   return found;
+}
+
+/**
+ * Find values split across JSON fields (TAINTWARD_SPLIT_VALUES, the same
+ * setting as the Python SDK; on unless set to 0, false, no or off). Read on
+ * each call.
+ */
+export function splitValues(): boolean {
+  const raw = typeof process !== "undefined" ? process.env?.TAINTWARD_SPLIT_VALUES : undefined;
+  return !raw || !["0", "false", "no", "off"].includes(raw.trim().toLowerCase());
+}
+
+// A part this short is not marked: the payload's detections are found by
+// text, so every equal value would be masked too ("45" anywhere). Masking
+// the longer parts keeps the value from being put back together.
+const SPLIT_MIN_PART = 3;
+
+/** Mark the parts of values split across fields (see split.ts). */
+function markSplit(payload: unknown, found: Map<string, Detection[]>): void {
+  for (const c of findSplit(payload)) {
+    const whole = detectText(c.joined, { key: c.key }).find(
+      (d) => d.entityType === c.entity && d.start === 0 && d.end === c.joined.length,
+    );
+    if (!whole) continue;
+    for (const p of c.parts) {
+      if (p.length < SPLIT_MIN_PART) continue;
+      const prev = found.get(p) ?? [];
+      if (prev.some((d) => d.start === 0 && d.end === p.length)) continue;
+      found.set(p, [...prev, { ...whole, start: 0, end: p.length }]);
+    }
+  }
 }
 
 /** All detections in a payload (flat list). */

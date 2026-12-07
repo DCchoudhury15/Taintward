@@ -24,7 +24,7 @@ import json
 import re
 from typing import Any
 
-from taintward.sdk import _names
+from taintward.sdk import _names, _split
 
 MAX_DEPTH = 100
 
@@ -139,7 +139,7 @@ def _join_surrogates(text: str, pos: list[int]) -> tuple[str, list[int]]:
 Part = tuple[str, str, int, "list[int] | None"]
 
 
-def parts(text: str, key: str, name_keys: bool) -> list[Part] | None:
+def parts(text: str, key: str, name_keys: bool, groups: list | None = None) -> list[Part] | None:
     """The keys and values of the JSON document ``text`` as (text, key,
     start, positions): ``start`` is where the value starts in ``text`` and
     ``positions`` maps each of its characters to ``text`` when they differ
@@ -149,6 +149,10 @@ def parts(text: str, key: str, name_keys: bool) -> list[Part] | None:
 
     ``name_keys``: mark plain "name" keys by their object (see
     ``_names.mark``), as detection does when key names are on.
+
+    ``groups``: when a list, the values that may be one value split across
+    fields are added to it (see _split), as (entity type, joined value, key,
+    indices into the returned parts).
     """
     try:
         doc = json.loads(text, object_pairs_hook=_no_duplicates)
@@ -177,19 +181,35 @@ def parts(text: str, key: str, name_keys: bool) -> list[Part] | None:
             raise _Mismatch("too deep")
         t = type(v)
         if t is dict:
+            kids: list[tuple[str, str, int]] | None = [] if groups is not None else None
             for name, x in v.items():
                 decoded, base, pos = string()
                 if decoded != name:
                     raise _Mismatch("key")
                 if name:
                     out.append((name, k, base, pos))
+                n0 = len(out)
                 if name_keys and name in _names.PLAIN_NAME_KEYS:
                     walk(x, _names.mark(name, v, k), depth + 1)
                 else:
                     walk(x, value_key(v, name), depth + 1)
+                if kids is not None and len(out) == n0 + 1:
+                    p = _split.part_text(x)
+                    if p is not None:
+                        kids.append((name, p, n0))
+            if kids and groups is not None:
+                for etype, joined, ckey, idx in _split.dict_groups([(n, p) for n, p, _ in kids], k):
+                    groups.append((etype, joined, ckey, [kids[i][2] for i in idx]))
         elif t is list:
+            n0 = len(out)
             for x in v:
                 walk(x, k, depth + 1)
+            if (groups is not None and 2 <= len(v) <= _split.MAX_PARTS
+                    and len(out) == n0 + len(v)):
+                texts = [_split.part_text(x) for x in v]
+                if all(p is not None for p in texts):
+                    for etype, joined, ckey, idx in _split.list_group(texts, k):  # type: ignore[arg-type]
+                        groups.append((etype, joined, ckey, [n0 + i for i in idx]))
         elif t is str:
             decoded, base, pos = string()
             if decoded != v:
