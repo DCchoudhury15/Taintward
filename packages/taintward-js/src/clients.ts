@@ -9,7 +9,11 @@
 // Patched on the client object (other clients are not touched):
 //
 // * OpenAI: chat.completions.create, responses.create (and so their parse()
-//   and stream() helpers, which call create), embeddings.create.
+//   and stream() helpers, which call create), the same on beta.responses,
+//   the older completions.create (also streamed), embeddings.create, and
+//   moderations.create, decisions.create, responses.compact and
+//   responses.inputTokens.count (their answer is a label or a number, so
+//   only the request is redacted).
 // * Anthropic: messages.create (and so parse()), messages.stream() and
 //   messages.countTokens, and the same on client.beta.messages.
 // * client.withOptions(...): the client it returns is protected too.
@@ -104,7 +108,7 @@ const PART_TYPES = new Set([
   "web_fetch_tool_result", "web_search_call", "web_search_tool_result",
 ]);
 
-type Kind = "openai.chat" | "openai.responses" | "anthropic";
+type Kind = "openai.chat" | "openai.responses" | "openai.completions" | "anthropic";
 type AnyFn = (...args: any[]) => any;
 
 function defaultReport(r: RestoreReport): void {
@@ -194,8 +198,13 @@ function placeholdersIn(value: unknown): string[] {
 const FIELDS: Record<Kind, readonly string[]> = {
   "openai.chat": ["messages", "prediction", "metadata", "user", "safety_identifier"],
   "openai.responses": ["input", "instructions", "prompt", "metadata", "user", "safety_identifier"],
+  "openai.completions": ["prompt", "suffix", "user"],
   anthropic: ["messages", "system", "metadata"],
 };
+// Calls whose answer holds none of the sent text: the request is redacted,
+// the answer is returned as it is.
+const MODERATION_FIELDS = ["input"] as const;
+const DECISION_FIELDS = ["input", "questions", "safety_identifier"] as const;
 // Fields that are the application's own data as a whole: no key in them is
 // a protocol key ({ name, id } is a customer record).
 const DATA_FIELDS = new Set(["metadata"]);
@@ -214,6 +223,8 @@ function withLine(kind: Kind, body: Record<string, any>, line: string): Record<s
   if (kind === "openai.responses") {
     return { ...body, instructions: body.instructions ? `${body.instructions}\n\n${line}` : line };
   }
+  // A completion continues the prompt as it is: no line is added.
+  if (kind === "openai.completions") return body;
   const prev = body.system;
   const system =
     typeof prev === "string" && prev ? `${prev}\n\n${line}` : Array.isArray(prev) ? [...prev, { type: "text", text: line }] : line;
@@ -225,6 +236,7 @@ function jsonAnswer(kind: Kind, body: Record<string, any>): boolean {
   const isJson = (f: any) => isObject(f) && (f.type === "json_schema" || f.type === "json_object");
   if (kind === "openai.chat") return isJson(body.response_format);
   if (kind === "openai.responses") return isJson(body.text?.format);
+  if (kind === "openai.completions") return false;
   return isJson(body.output_config?.format) || body.output_format !== undefined;
 }
 
@@ -235,9 +247,14 @@ interface Call {
   options: ProtectClientOptions;
 }
 
-function redactRequest(kind: Kind, body: Record<string, any>, call: Call): Record<string, any> {
+function redactRequest(
+  kind: Kind,
+  body: Record<string, any>,
+  call: Call,
+  fields: readonly string[] = FIELDS[kind],
+): Record<string, any> {
   let sent: Record<string, any> = { ...body };
-  for (const f of FIELDS[kind]) {
+  for (const f of fields) {
     if (!(f in body)) continue;
     sent[f] =
       DATA_FIELDS.has(f) && isObject(body[f])
@@ -245,7 +262,7 @@ function redactRequest(kind: Kind, body: Record<string, any>, call: Call): Recor
         : redactStructure(body[f], call.map);
   }
   if (call.map && call.map.size > 0 && call.options.instruction !== false) {
-    const names = placeholdersIn(FIELDS[kind].map((f) => sent[f]));
+    const names = placeholdersIn(fields.map((f) => sent[f]));
     if (names.length) sent = withLine(kind, sent, instructionFor(names));
   }
   return sent;
@@ -392,6 +409,32 @@ function chatHandler(call: Call): Handler {
   };
 }
 
+/** OpenAI legacy completion chunks. Held text goes into the choice's finish_reason chunk. */
+function completionsHandler(call: Call): Handler {
+  const p = new Pieces(call.map!);
+  let last: any = null;
+  return {
+    item(chunk) {
+      const out = clone(chunk);
+      for (const c of out.choices ?? []) {
+        if (typeof c.text === "string" && c.text) c.text = p.push(String(c.index), c.text, "text");
+        if (c.finish_reason) c.text = (c.text ?? "") + p.flush(String(c.index));
+      }
+      if ((out.choices ?? []).length) last = out;
+      return [out];
+    },
+    end() {
+      if (!last) return [];
+      const extra = clone(last);
+      extra.choices = extra.choices
+        .map((c: any) => ({ ...c, text: p.flush(String(c.index)), finish_reason: null }))
+        .filter((c: any) => c.text);
+      return extra.choices.length ? [extra] : [];
+    },
+    texts: () => [...p.raw.values()],
+  };
+}
+
 /** Anthropic message stream events. Held text goes out as one extra delta before content_block_stop. */
 function anthropicHandler(call: Call): Handler {
   const p = new Pieces(call.map!);
@@ -479,6 +522,7 @@ function responsesHandler(call: Call): Handler {
 function handlerFor(call: Call): Handler {
   if (call.kind === "openai.chat") return chatHandler(call);
   if (call.kind === "openai.responses") return responsesHandler(call);
+  if (call.kind === "openai.completions") return completionsHandler(call);
   return anthropicHandler(call);
 }
 
@@ -547,13 +591,22 @@ function wrapMessageStream(original: AnyFn, options: ProtectClientOptions): AnyF
   return wrapped;
 }
 
-/** Token counting sends the whole prompt to the provider: redact it. The answer is a number. */
-function wrapCountTokens(original: AnyFn, options: ProtectClientOptions): AnyFn {
+/**
+ * Calls whose answer holds none of the sent text (token counting,
+ * moderation, compaction) still send it to the provider: redact it, with no
+ * placeholder line. The answer is returned as it is.
+ */
+function wrapCountTokens(
+  original: AnyFn,
+  options: ProtectClientOptions,
+  kind: Kind = "anthropic",
+  fields: readonly string[] = FIELDS[kind],
+): AnyFn {
   const wrapped = function (this: unknown, body: any, reqOptions?: any) {
     if (!isObject(body)) return original.call(this, body, reqOptions);
     const map = options.placeholders === false ? undefined : new PlaceholderMap({ restoreInUrls: options.restoreInUrls });
-    const call: Call = { kind: "anthropic", map, json: false, options: { ...options, instruction: false } };
-    return original.call(this, redactRequest("anthropic", body, call), reqOptions);
+    const call: Call = { kind, map, json: false, options: { ...options, instruction: false } };
+    return original.call(this, redactRequest(kind, body, call, fields), reqOptions);
   };
   (wrapped as any)[MARK] = true;
   return wrapped;
@@ -744,7 +797,17 @@ export function protectOpenAI<T>(client: T, options: ProtectClientOptions = {}):
   let ok = patch(c?.chat?.completions, "create", (fn) => wrapCreate("openai.chat", fn, options));
   ok = patch(c?.responses, "create", (fn) => wrapCreate("openai.responses", fn, options)) || ok;
   ok = patch(c?.embeddings, "create", wrapEmbeddings) || ok;
+  ok = patch(c?.completions, "create", (fn) => wrapCreate("openai.completions", fn, options)) || ok;
   if (!ok) throw new TypeError("protectOpenAI: client has no chat.completions.create or responses.create");
+  // The beta namespace has its own copies of the same endpoints.
+  patch(c.beta?.chat?.completions, "create", (fn) => wrapCreate("openai.chat", fn, options));
+  patch(c.beta?.responses, "create", (fn) => wrapCreate("openai.responses", fn, options));
+  for (const responses of [c.responses, c.beta?.responses]) {
+    patch(responses, "compact", (fn) => wrapCountTokens(fn, options, "openai.responses"));
+    patch(responses?.inputTokens, "count", (fn) => wrapCountTokens(fn, options, "openai.responses"));
+  }
+  patch(c.moderations, "create", (fn) => wrapCountTokens(fn, options, "openai.responses", MODERATION_FIELDS));
+  patch(c.decisions, "create", (fn) => wrapCountTokens(fn, options, "openai.responses", DECISION_FIELDS));
   patchBatchFiles(c.files);
   patchUploads(c.uploads);
   patchCopies(c, protectOpenAI, options);

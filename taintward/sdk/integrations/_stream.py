@@ -604,5 +604,63 @@ class ChatChunks:
         set_usage(span, self.usage)
 
 
+class CompletionChunks:
+    """Handler for OpenAI legacy completion chunks (``completions.create``
+    with ``stream=True``): each choice's ``text`` is restored piece by piece.
+    Held text is added to the choice's ``finish_reason`` chunk; a stream that
+    ends without one gets one extra chunk."""
+
+    def __init__(self, pmap) -> None:
+        self.p = Pieces(pmap)
+        self.usage: Any = None
+        self.last: Any = None  # last chunk with choices: template for a tail
+
+    def item(self, chunk: Any) -> list:
+        usage = get(chunk, "usage")
+        if usage is not None:
+            self.usage = usage
+        if not get(chunk, "choices"):
+            return [chunk]
+        chunk = clone(chunk)
+        self.last = chunk
+        for pos, choice in enumerate(get(chunk, "choices")):
+            i = get(choice, "index")
+            i = pos if i is None else i
+            text = get(choice, "text")
+            if isinstance(text, str) and text:
+                put(choice, "text", self.p.push(i, text))
+            if get(choice, "finish_reason"):
+                rest = self.p.flush(i)
+                if rest:
+                    put(choice, "text", (get(choice, "text") or "") + rest)
+        return [chunk]
+
+    def end(self) -> list:
+        keys = self.p.holding()
+        if not keys or self.last is None:
+            return []
+        tail = clone(self.last)
+        template = get(tail, "choices")[0]
+        choices = []
+        for i in sorted(keys):
+            c = clone(template)
+            put(c, "index", i)
+            put(c, "finish_reason", None)
+            put(c, "text", self.p.flush(i))
+            choices.append(c)
+        put(tail, "choices", choices)
+        if get(tail, "usage") is not None:
+            put(tail, "usage", None)
+        return [tail]
+
+    def view(self) -> list:
+        """The answer as the model wrote it: one text per choice."""
+        return [{"index": i, "text": self.p.raw(i) or ""} for i in sorted(self.p.keys())]
+
+    def annotate(self, span) -> None:
+        set_usage(span, self.usage)
+
+
 __all__ = ["Pieces", "StreamCall", "Guard", "guard_stream", "is_stream", "clone",
-           "sync_items", "async_items", "ChatChunks", "set_usage", "json_format"]
+           "sync_items", "async_items", "ChatChunks", "CompletionChunks", "set_usage",
+           "json_format"]

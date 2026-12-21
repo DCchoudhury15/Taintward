@@ -99,6 +99,7 @@ from taintward.sdk.integrations._payload import (
 )
 from taintward.sdk.integrations._stream import (
     ChatChunks,
+    CompletionChunks,
     Pieces,
     StreamCall,
     clone,
@@ -121,6 +122,11 @@ _OPENAI_CHAT_FIELDS = ("messages", "prediction", "metadata", "user", "safety_ide
 _OPENAI_RESPONSES_FIELDS = ("input", "instructions", "prompt", "metadata", "user",
                             "safety_identifier")
 _ANTHROPIC_FIELDS = ("messages", "system", "metadata")
+# The older completions API and moderations take plain text.
+_OPENAI_COMPLETIONS_FIELDS = ("prompt", "suffix", "user")
+_OPENAI_MODERATION_FIELDS = ("input",)
+# decisions: classification questions about an input, answered by a model.
+_OPENAI_DECISION_FIELDS = ("input", "questions", "safety_identifier")
 
 
 def _output_view(provider: str, resp: Any) -> Any:
@@ -318,6 +324,8 @@ def _stream_handler(provider: str, kwargs: dict, pmap):
         return ChatChunks(pmap, json_content=json_format(kwargs.get("response_format")))
     if provider == "openai.responses":
         return _ResponseEvents(pmap, json_text=json_format(kwargs.get("text")))
+    if provider == "openai.completions":
+        return CompletionChunks(pmap)
     return _AnthropicEvents(pmap, json_text=_anthropic_json(kwargs))
 
 
@@ -652,8 +660,9 @@ def _patch_embeddings(resource: Any, ward: Ward) -> bool:
 
 def _wrap_count_tokens(original: Callable, provider: str, system: str,
                        fields: tuple[str, ...], ward: Ward) -> Callable:
-    """Token counting sends the whole prompt to the provider: redact it the
-    same way. The answer is a number, so nothing is restored."""
+    """Calls whose answer holds none of the sent text (token counting,
+    moderation, compaction) still send it to the provider: redact it the
+    same way, with no placeholder line. Nothing is restored."""
     if inspect.iscoroutinefunction(inspect.unwrap(original)):
         @functools.wraps(original)
         async def acount(*args, **kwargs):
@@ -674,11 +683,34 @@ def _wrap_count_tokens(original: Callable, provider: str, system: str,
 
 def _patch_count_tokens(resource: Any, provider: str, system: str,
                         fields: tuple[str, ...], ward: Ward) -> bool:
-    original = getattr(resource, "count_tokens", None) if resource is not None else None
+    return _patch_redact_only(resource, "count_tokens", provider, system, fields, ward)
+
+
+def _patch_redact_only(resource: Any, method: str, provider: str, system: str,
+                       fields: tuple[str, ...], ward: Ward) -> bool:
+    """Patch ``resource.method`` with _wrap_count_tokens: the request is
+    redacted, the answer is returned as it is."""
+    original = getattr(resource, method, None) if resource is not None else None
     if original is None or getattr(original, _PATCHED_MARK, False):
         return False
-    resource.count_tokens = _wrap_count_tokens(original, provider, system, fields, ward)
+    try:
+        setattr(resource, method, _wrap_count_tokens(original, provider, system, fields, ward))
+    except Exception:  # noqa: BLE001 - a resource that cannot be patched
+        log.warning("taintward: could not patch %s; it sends text unredacted", method)
+        return False
     return True
+
+
+def _sub(obj: Any, *names: str) -> Any:
+    """``obj.a.b...``, or None when any part is missing or fails to load."""
+    for name in names:
+        if obj is None:
+            return None
+        try:
+            obj = getattr(obj, name, None)
+        except Exception:  # noqa: BLE001 - an SDK part that cannot load
+            return None
+    return obj
 
 
 def _warn_batch_once(warned: list, what: str) -> None:
@@ -949,7 +981,14 @@ def _patch(resource: Any, provider: str, system: str, fields: tuple[str, ...],
 
 def protect_openai(client: Any, *, ward: Ward | None = None) -> Any:
     """Patch an ``openai.OpenAI`` / ``openai.AsyncOpenAI`` instance in place
-    and return it. Safe to call twice (the second call does nothing)."""
+    and return it. Safe to call twice (the second call does nothing).
+
+    Covered: chat completions and responses (also under ``client.beta``),
+    the older completions API, embeddings, moderations, decisions, responses
+    compaction and input token counting, and batch files. Calls that store
+    data with OpenAI for later (assistants, threads, vector stores, files
+    for other purposes, audio, images, video) are not; see the threat model.
+    """
     w = ward or _resolve(None, None)
     chat = getattr(client, "chat", None)
     patched = _patch(getattr(chat, "completions", None), "openai.chat", "openai",
@@ -957,6 +996,22 @@ def protect_openai(client: Any, *, ward: Ward | None = None) -> Any:
     patched |= _patch(getattr(client, "responses", None), "openai.responses", "openai",
                       _OPENAI_RESPONSES_FIELDS, w)
     patched |= _patch_embeddings(getattr(client, "embeddings", None), w)
+    patched |= _patch(_sub(client, "completions"), "openai.completions", "openai",
+                      _OPENAI_COMPLETIONS_FIELDS, w)
+    # The beta namespace has its own copies of the same endpoints.
+    _patch(_sub(client, "beta", "chat", "completions"), "openai.chat", "openai",
+           _OPENAI_CHAT_FIELDS, w)
+    _patch(_sub(client, "beta", "responses"), "openai.responses", "openai",
+           _OPENAI_RESPONSES_FIELDS, w)
+    for responses in (_sub(client, "responses"), _sub(client, "beta", "responses")):
+        _patch_redact_only(responses, "compact", "openai.responses", "openai",
+                           _OPENAI_RESPONSES_FIELDS, w)
+        _patch_redact_only(_sub(responses, "input_tokens"), "count", "openai.responses",
+                           "openai", _OPENAI_RESPONSES_FIELDS, w)
+    _patch_redact_only(_sub(client, "moderations"), "create", "openai.moderations", "openai",
+                       _OPENAI_MODERATION_FIELDS, w)
+    _patch_redact_only(_sub(client, "decisions"), "create", "openai.decisions", "openai",
+                       _OPENAI_DECISION_FIELDS, w)
     if not patched and not _already(client, "openai"):
         raise TypeError("client has no chat.completions.create or responses.create")
     _patch_batch_files(getattr(client, "files", None), w)
