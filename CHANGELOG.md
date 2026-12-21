@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- More calls of a protected OpenAI client sent the user's text unredacted:
+  the copies of chat completions and responses under `client.beta`, the
+  older `client.completions.create` (`prompt`, `suffix`, also streamed),
+  `client.moderations.create`, `client.decisions.create`, and `compact()`
+  and `input_tokens.count()` of the responses API. They are now redacted
+  like chat completions. Completions get the real values back (also chunk
+  by chunk in a stream); the others answer with labels or numbers, so
+  their request is redacted and the answer is returned as it is. The same
+  in the TypeScript SDK (`protectOpenAI`).
+- `tests/test_sdk_surface.py` calls every OpenAI and Anthropic SDK method
+  that takes user content, with a name, an email and an SSN in it, and
+  checks what goes out over HTTP. A call that sends the raw values fails
+  the test unless it is on its `NOT_COVERED` list with the reason (calls
+  that store data with the provider, audio, image and video, realtime).
+  A new workflow (`.github/workflows/sdk-latest.yml`) runs it each Monday
+  against the newest `openai` and `anthropic` releases, so a new call that
+  goes around the protection shows up as a failed run. On the newest
+  releases today (openai 3.74.1, anthropic 2.23.0) it found five more
+  storage calls, now on the list and in the docs.
+
 ## 0.4.0
 
 ### Security

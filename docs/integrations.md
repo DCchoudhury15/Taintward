@@ -335,11 +335,28 @@ client = taintward.protect_anthropic(Anthropic())    # or AsyncAnthropic()
 This patches the client object in place (calling it twice is safe):
 
 - OpenAI: `client.chat.completions.create` and `client.responses.create`,
-  with their `parse()` and `stream()` helpers
+  with their `parse()` and `stream()` helpers, and the same on
+  `client.beta.chat.completions` and `client.beta.responses`
+- OpenAI: the older `client.completions.create` (`prompt`, `suffix`, also
+  streamed), `client.embeddings.create`, `client.moderations.create`,
+  `client.decisions.create`, and `compact()` and `input_tokens.count()` of
+  the responses API. The last four answer with labels or numbers, so their
+  request is redacted and the answer is returned as it is
 - Anthropic: `client.messages.create`, `parse()`, `stream()` and
   `count_tokens()`, and the same four on `client.beta.messages`
 - A client made from it with `client.with_options(...)` or
   `client.copy(...)` is protected too
+
+Not covered, because these calls store data with the provider for later
+use, where placeholders could not be restored: OpenAI assistants, threads,
+agents and their memory, vector stores, containers, skills and files for
+purposes other than batch; Anthropic agents, memory stores, skills, plugins
+and file uploads. Audio, image and video calls and realtime sessions are not
+covered either. Keep personal data out of these calls. The full list, with
+the reason for each, is `NOT_COVERED` in `tests/test_sdk_surface.py`. That
+test calls every SDK method that takes user content and fails when a new
+one sends it unredacted; CI runs it each week against the newest SDK
+releases.
 
 Redacted in a request: the conversation (`messages`, `system`, `input`,
 `instructions`), `prediction`, the `variables` of a stored `prompt`,

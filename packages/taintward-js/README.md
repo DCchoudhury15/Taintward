@@ -116,6 +116,17 @@ const openai = protectOpenAI(new OpenAI());       // chat, responses, parse(), s
 const anthropic = protectAnthropic(new Anthropic()); // messages.create, parse(), stream(), countTokens, and beta.messages
 ```
 
+On OpenAI also: `beta.responses`, the older `completions.create` (also
+streamed), `moderations.create`, `decisions.create`, `responses.compact` and
+`responses.inputTokens.count` (their answer is a label or a number, so only
+the request is redacted).
+
+Not covered: calls that store data with the provider for later use, where
+placeholders could not be restored (OpenAI assistants, threads, agents,
+vector stores, files for purposes other than batch; Anthropic agents, memory
+stores, skills, file uploads), and audio, image, video and realtime calls.
+Keep personal data out of these.
+
 A client made with `client.withOptions(...)` is protected too. Besides the
 conversation, `prediction`, `metadata`, `user`, `safety_identifier` and the
 variables of a stored prompt are redacted (an opaque id such as `u_8841` is
