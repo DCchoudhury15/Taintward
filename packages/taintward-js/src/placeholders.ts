@@ -222,8 +222,10 @@ interface Entry {
   sensitivity: Sensitivity;
 }
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Is there an ASCII letter or digit at `i`? */
+function isWordAt(text: string, i: number): boolean {
+  const c = text.charCodeAt(i);
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 }
 
 function canonical(label: string, num: string): string {
@@ -238,7 +240,10 @@ export class PlaceholderMap {
   // Placeholder names that were already in the input text: never given to a
   // value, so restore leaves them as they are. See reserve().
   private reserved = new Set<string>();
-  private knownRe: RegExp | null = null;
+  // The first characters of the known values -> the lengths of the values that
+  // start with them, longest first. See findKnown().
+  private known = new Map<string, number[]>();
+  private labels = new Set<string>(); // PERSON, SSN, ... of the placeholders so far
   readonly restoreInUrls: boolean;
 
   constructor(options: PlaceholderMapOptions = {}) {
@@ -259,7 +264,12 @@ export class PlaceholderMap {
     this.counts.set(label, n);
     this.byPlaceholder.set(ph, { value, entityType: entityType ?? "", sensitivity });
     this.byValue.set(value, ph);
-    this.knownRe = null;
+    this.labels.add(label);
+    if (value.length >= MIN_KNOWN_LEN) {
+      const start = value.slice(0, MIN_KNOWN_LEN);
+      const lengths = this.known.get(start) ?? [];
+      if (!lengths.includes(value.length)) this.known.set(start, [...lengths, value.length].sort((a, b) => b - a));
+    }
     return ph;
   }
 
@@ -312,21 +322,24 @@ export class PlaceholderMap {
   /**
    * Spans of values this map already knows, found by exact match. Used with
    * the detector so a known value is redacted even where the detector would
-   * miss it in a new context.
+   * miss it in a new context. Whole words only, and the longest value where
+   * several start. The time depends on the text, not on how many values are
+   * known: this runs on every string of a payload while the map grows.
    */
   findKnown(text: string): KnownSpan[] {
-    if (!text || this.byValue.size === 0) return [];
-    if (this.knownRe === null) {
-      const vals = [...this.byValue.keys()].filter((v) => v.length >= MIN_KNOWN_LEN).sort((a, b) => b.length - a.length);
-      if (vals.length === 0) return [];
-      this.knownRe = new RegExp(`(?<![0-9A-Za-z])(?:${vals.map(escapeRegExp).join("|")})(?![0-9A-Za-z])`, "g");
-    }
     const out: KnownSpan[] = [];
-    for (const m of text.matchAll(this.knownRe)) {
-      const ph = this.byValue.get(m[0]);
-      const e = ph ? this.byPlaceholder.get(ph) : undefined;
-      if (e) {
-        out.push({ entityType: e.entityType, start: m.index, end: m.index + m[0].length, score: 1, sensitivity: e.sensitivity });
+    if (this.known.size === 0) return out;
+    for (let i = 0; i + MIN_KNOWN_LEN <= text.length; i++) {
+      if (i > 0 && isWordAt(text, i - 1)) continue; // inside a word
+      const lengths = this.known.get(text.slice(i, i + MIN_KNOWN_LEN));
+      for (const n of lengths ?? []) {
+        const end = i + n;
+        if (end > text.length || (end < text.length && isWordAt(text, end))) continue;
+        const e = this.byPlaceholder.get(this.byValue.get(text.slice(i, end)) ?? "");
+        if (!e) continue;
+        out.push({ entityType: e.entityType, start: i, end, score: 1, sensitivity: e.sensitivity });
+        i = end - 1;
+        break;
       }
     }
     return out;
@@ -394,9 +407,8 @@ export class PlaceholderMap {
         out[kind].push(m[0].trim());
       }
     }
-    const labels = this.labels();
     for (const m of text.matchAll(NUMBERLESS_G)) {
-      if (labels.has(normLabel(m[1]!))) out.lost.push(m[0]);
+      if (this.labels.has(normLabel(m[1]!))) out.lost.push(m[0]);
     }
     return out;
   }
@@ -427,21 +439,17 @@ export class PlaceholderMap {
     });
   }
 
-  private labels(): Set<string> {
-    return new Set([...this.byPlaceholder.keys()].map((p) => p.slice(1, -1).replace(/_\d+$/, "")));
-  }
-
   private resolve(label: string, num: string): Entry | undefined {
     const n = parseInt(num, 10);
     let e = this.byPlaceholder.get(`<${label}_${n}>`);
-    if (e === undefined && ALIASES[label] && !this.labels().has(label)) {
+    if (e === undefined && ALIASES[label] && !this.labels.has(label)) {
       e = this.byPlaceholder.get(`<${ALIASES[label]}_${n}>`);
     }
     return e;
   }
 
   private unknownKind(label: string): Kind {
-    return this.labels().has(label) || VOCAB.has(label) ? "unknown" : "ignore";
+    return this.labels.has(label) || VOCAB.has(label) ? "unknown" : "ignore";
   }
 
   /** [real value or undefined, kind] for one match of the tolerant pattern. */
@@ -504,7 +512,8 @@ export class PlaceholderMap {
     this.byPlaceholder.clear();
     this.counts.clear();
     this.reserved.clear();
-    this.knownRe = null;
+    this.known.clear();
+    this.labels.clear();
   }
 
   /** Never print values. */

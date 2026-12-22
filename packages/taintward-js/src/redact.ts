@@ -22,6 +22,7 @@ import {
   type Detection,
   type Sensitivity,
 } from "./detect/index.js";
+import { bareNumbers, isNumber, jsonParts, looksLikeJson, place, quoted, realValues } from "./detect/jsondoc.js";
 import { DEST_INTERNAL, DEST_LLM } from "./destinations.js";
 import type { KnownSpan, PlaceholderMap } from "./placeholders.js";
 import { Tokenizer } from "./tokens.js";
@@ -94,20 +95,31 @@ export function redactText(text: string, spans: readonly Span[], destination: st
   }
   const first = text.trimStart()[0];
   const spansOut = text.includes("\\") && (first === "{" || first === "[") ? wholeEscapes(text, kept) : kept;
-  let out = text;
+  const llm = opts.placeholders && destination === DEST_LLM ? opts.placeholders : null;
+  const bare = bareNumbers(text, spansOut);
+  const real = llm ? realValues(text, spansOut) : null;
+  // Replacements are worked out from the last span to the first (placeholders
+  // are numbered in that order) and put together in one pass: replacing span
+  // by span copied the whole text each time.
+  const pieces: string[] = [];
+  let next = text.length;
   for (const d of spansOut.reverse()) {
     const original = text.slice(d.start, d.end);
+    const id = `${d.start}:${d.end}`;
     // A value that was not scanned (too large, or a recognizer threw on it)
     // is masked, never passed raw or turned into an FF1 token as a whole.
-    const redacted =
-      opts.placeholders && destination === DEST_LLM
-        ? opts.placeholders.placeholderFor(jsonUnescaped(text, original), d.entityType, d.sensitivity)
-        : isWholeValue(d.entityType)
-          ? MASK_TOKEN.secret
-          : redactValue(original, d.sensitivity, destination, opts);
-    out = out.slice(0, d.start) + redacted + out.slice(d.end);
+    let redacted = llm
+      ? llm.placeholderFor(real!.get(id) ?? original, d.entityType, d.sensitivity)
+      : isWholeValue(d.entityType)
+        ? MASK_TOKEN.secret
+        : redactValue(original, d.sensitivity, destination, opts);
+    const level = bare.get(id);
+    if (level !== undefined && !isNumber(redacted)) redacted = quoted(redacted, level); // {"ssn": "[PII]"}
+    pieces.push(text.slice(d.end, next), redacted);
+    next = d.start;
   }
-  return out;
+  pieces.push(text.slice(0, next));
+  return pieces.reverse().join("");
 }
 
 /**
@@ -146,21 +158,21 @@ function wholeEscapes(text: string, kept: Span[]): Span[] {
 }
 
 /**
- * The real value of a span of a JSON document: "12 Main St\\nX" there is
- * "12 Main St" + newline + "X". The placeholder map keeps the real value;
- * restore escapes it again where it writes into JSON. Otherwise the value
- * came back with its escapes doubled.
+ * Where `text` holds values the map already knows. In a JSON document a value
+ * can be written with escapes (Python's json.dumps writes "José" as
+ * "Jos\\u00e9"), so values with an escape are looked up decoded too.
  */
-function jsonUnescaped(text: string, value: string): string {
-  const first = text.trimStart()[0];
-  if (!value.includes("\\") || (first !== "{" && first !== "[")) return value;
-  try {
-    JSON.parse(text);
-    const real: unknown = JSON.parse(`"${value}"`);
-    return typeof real === "string" ? real : value;
-  } catch {
-    return value; // not JSON, or the span is not inside one JSON string
+function knownSpans(text: string, map: PlaceholderMap): KnownSpan[] {
+  const spans = map.findKnown(text);
+  if (!text.includes("\\") || !looksLikeJson(text)) return spans;
+  for (const p of jsonParts(text, "") ?? []) {
+    if (p.pos === null) continue;
+    for (const s of map.findKnown(p.text)) {
+      const [start, end] = place(p, s.start, s.end);
+      spans.push({ ...s, start, end });
+    }
   }
+  return spans;
 }
 
 /** Detect and redact one string. `key` is its JSON key (context). */
@@ -170,7 +182,7 @@ export function redactString(text: string, destination: string, opts: RedactOpti
 
 function redactWithFound(text: string, found: readonly Detection[], destination: string, opts: RedactOptions): string {
   let spans: Span[] = found as Span[];
-  if (opts.placeholders) spans = [...spans, ...opts.placeholders.findKnown(text)];
+  if (opts.placeholders) spans = [...spans, ...knownSpans(text, opts.placeholders)];
   if (spans.length === 0) return text;
   return redactText(text, spans, destination, opts);
 }

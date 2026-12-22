@@ -6,8 +6,9 @@
 // credential-looking values under a key like "api_key".
 
 import { luhnOk, phoneOk, validSsnParts } from "./checks.js";
-import { INTL_RECOGNIZERS } from "./intl.js";
-import { personName } from "./names.js";
+import { INTL_RECOGNIZERS, secretLike } from "./intl.js";
+import { quotedPairs } from "./jsondoc.js";
+import { keyedName, personName } from "./names.js";
 import { B, W, W_IN, type RawHit } from "./patterns.js";
 
 // Words (in the JSON key, or just before the value) that say "this is an SSN".
@@ -153,6 +154,29 @@ export function keyedSecret(text: string, keyWords: string): RawHit[] {
     return [{ entityType: "GENERIC_API_KEY", start, end, score: 0.6 }];
   }
   return [];
+}
+
+// A plain name key. In text it is often a city, a product or a package
+// ({"name": "Paris"}), so there the value needs two words.
+const PLAIN_NAME = /^(?:name|nom|nombre|nome)$/i;
+
+/**
+ * Secrets and names under their key in JSON that is part of other text:
+ * `Customer: {"first_name": "Anna", "password": "x"}`, one object per line, a
+ * Python dict (see quotedPairs). Text also holds examples and schemas
+ * (`{"password": "string"}`), so here a password needs a digit or a symbol,
+ * as in `password: x`.
+ */
+export function quotedPair(text: string): RawHit[] {
+  const out: RawHit[] = [];
+  for (const { key, value, start, end } of quotedPairs(text)) {
+    if (keyedSecret(value, key).length > 0) {
+      if (secretLike(value)) out.push({ entityType: "GENERIC_API_KEY", start, end, score: 0.6 });
+    } else if (keyedName(value, key).length > 0 && (!PLAIN_NAME.test(key) || /\s/.test(value))) {
+      out.push({ entityType: "PERSON", start, end, score: 0.6 });
+    }
+  }
+  return out;
 }
 
 export const CONTEXT_RECOGNIZERS: ReadonlyArray<(text: string, key: string) => RawHit[]> = [

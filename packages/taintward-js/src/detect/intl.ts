@@ -432,7 +432,7 @@ const XML_SECRET =
 const INLINE_SCORE = 0.5;
 
 /** Has a digit or a symbol, so a plain word ("Required") is not taken. */
-function secretLike(value: string): boolean {
+export function secretLike(value: string): boolean {
   value = value.replace(/\.+$/u, "");
   const chars = [...value];
   return (

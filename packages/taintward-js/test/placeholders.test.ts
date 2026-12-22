@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { PlaceholderMap, StreamRestorer, instructionFor } from "../src/placeholders.js";
 import { redactPayload, redactText } from "../src/redact.js";
@@ -90,6 +91,40 @@ describe("stream restore", () => {
       const r = new StreamRestorer(m);
       expect(r.push(text.slice(0, i)) + r.push(text.slice(i)) + r.flush()).toBe(want);
     }
+  });
+});
+
+describe("known values", () => {
+  it("are found as one pattern of all values would find them", () => {
+    // Whole words, from the left, the longest value where several start.
+    const word = (max: number) => fc.array(fc.constantFrom(..."ab7- é"), { minLength: 1, maxLength: max }).map((c) => c.join(""));
+    let found = 0;
+    fc.assert(
+      fc.property(fc.array(word(7), { maxLength: 8 }), fc.array(fc.oneof(fc.nat(7), word(3)), { maxLength: 8 }), (values, pieces) => {
+        const map = new PlaceholderMap();
+        for (const v of values) map.placeholderFor(v, "PERSON");
+        const text = pieces.map((p) => (typeof p === "number" ? (values[p] ?? "") : p)).join("");
+        const known = values.filter((v) => v.length >= 3).sort((a, b) => b.length - a.length);
+        const re = new RegExp(`(?<![0-9A-Za-z])(?:${known.join("|") || "(?!)"})(?![0-9A-Za-z])`, "g");
+        const want = [...text.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
+        expect(map.findKnown(text).map((s) => [s.start, s.end])).toEqual(want);
+        found += want.length;
+      }),
+      { numRuns: 3000 },
+    );
+    expect(found).toBeGreaterThan(300); // about 800
+  });
+
+  it("do not slow down the next string while the map grows", () => {
+    // Every new value made the next string build a pattern of all known
+    // values again: 2,000 rows took 12 s.
+    const map = new PlaceholderMap();
+    const t0 = performance.now();
+    for (let i = 0; i < 5000; i++) {
+      map.placeholderFor(`user${i}@example.com`, "EMAIL_ADDRESS");
+      expect(map.findKnown(`mail user${i}@example.com or user${i}@example.community`)).toHaveLength(1);
+    }
+    expect(performance.now() - t0).toBeLessThan(5000); // about 60 ms
   });
 });
 

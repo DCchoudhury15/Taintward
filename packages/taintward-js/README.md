@@ -42,7 +42,7 @@ model answers     : Hi, this is a note for <EMAIL_1> ...
 <table>
 <tr>
 <td align="center" width="33%"><h3>~3 ms</h3>per call<br/><sub>0.8 KB payload, p50</sub></td>
-<td align="center" width="33%"><h3>204 of 204</h3>test cases match<br/><sub>the Python detector</sub></td>
+<td align="center" width="33%"><h3>229 of 229</h3>test cases match<br/><sub>the Python detector</sub></td>
 <td align="center" width="33%"><h3>0</h3>runtime dependencies on <code>ai</code><br/><sub>types only</sub></td>
 </tr>
 </table>
@@ -66,13 +66,17 @@ checked), national ids with a check digit (Aadhaar, PAN, codice fiscale,
 DNI / NIE, French NIR, Swiss AHV, UK National Insurance), ids after an id
 word ("Passnummer", "passport"), US and European street addresses, AWS keys,
 GitHub tokens, JWTs, private keys, API keys and inline passwords, with the
-same rules as the Python SDK (checked against it on 204 cases). Names are
+same rules as the Python SDK (checked against it on 229 cases). Names are
 found after a title, label, greeting or sign-off ("Dr. Anna Roth", "Name:
 ...", "Dear Anna,") or under a name key (`first_name`).
 
 ## Install
 
-The npm release is coming. Until then, build it from the repo:
+```bash
+npm install taintward
+```
+
+If npm does not have it yet (404), build it from the repo:
 
 ```bash
 git clone https://github.com/DCchoudhury15/Taintward
@@ -215,8 +219,14 @@ tokenizer.reverse(row.ssn); // "234-12-1234"
 - **Values split across fields** (`{"ssn_area": "234", "ssn_group": "12",
   "ssn_serial": "1234"}`, a card number as a list of groups, an AWS key in
   two halves) are joined and found in objects and arrays, as in the Python
-  SDK (`TAINTWARD_SPLIT_VALUES=0` turns it off); inside a JSON string they
-  are not.
+  SDK (`TAINTWARD_SPLIT_VALUES=0` turns it off).
+- **JSON in strings and text.** A string that is a JSON object or array (tool
+  call arguments, tool results, also one inside another) is read key by key.
+  In other text (JSON after a few words, in a code block, one object per
+  line) `"key": "value"` pairs get the same key rules, with two limits,
+  because examples and schemas look the same there: a password needs a digit
+  or a symbol, and a name under a plain `name` key needs two words.
+  `TAINTWARD_JSON_TEXT=0` turns both off.
 - **Placeholders reveal type and count.** `<EMAIL_2>` tells the model there
   are two emails.
 

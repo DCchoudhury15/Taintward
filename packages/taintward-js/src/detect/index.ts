@@ -5,10 +5,11 @@
 // recognition, which only the Python SDK and the gateway do for now.
 
 import { createHash } from "node:crypto";
-import { CONTEXT_RECOGNIZERS } from "./context.js";
+import { CONTEXT_RECOGNIZERS, quotedPair } from "./context.js";
+import { bareNumbers, jsonParts, looksLikeJson, place, quoted, valueKey, type Part } from "./jsondoc.js";
 import { normalizeForDetection, type Normalized } from "./normalize.js";
 import { EXACT_SECRET_TYPES, PATTERN_RECOGNIZERS, SECRET_TYPES, type RawHit } from "./patterns.js";
-import { findSplit } from "./split.js";
+import { findSplit, type SplitGroup } from "./split.js";
 
 export type Sensitivity = "pii" | "secret";
 
@@ -189,11 +190,55 @@ export interface DetectOptions {
  * it. When a recognizer throws, the value comes back as one UNSCANNED_VALUE
  * span: text that breaks a recognizer must not get the values next to it
  * through unredacted. Both are secrets, so the value is masked whole.
+ *
+ * A string that holds a JSON object or array is read key by key, each value
+ * with its key as context (see jsondoc.ts), and the size limit is for each
+ * value in it. The spans are still spans of `text`.
  */
 export function detectText(text: string, opts: DetectOptions = {}): Detection[] {
   if (typeof text !== "string" || text.length === 0) return [];
   const key = opts.key ?? "";
   const threshold = opts.threshold ?? THRESHOLD;
+  if (looksLikeJson(text) && jsonText()) {
+    const groups: SplitGroup[] = [];
+    const doc = jsonParts(text, key, splitValues() ? groups : undefined);
+    if (doc !== null) return detectParts(doc, groups, threshold);
+  }
+  return detectValue(text, key, threshold);
+}
+
+/** The detections of a JSON document, as spans of the document. */
+function detectParts(doc: readonly Part[], groups: readonly SplitGroup[], threshold: number): Detection[] {
+  const memo = new Map<string, Detection[]>(); // every row of a table has the same keys
+  const detect = (text: string, key: string) => {
+    const id = key + "\u0000" + text;
+    let hit = memo.get(id);
+    if (hit === undefined) memo.set(id, (hit = detectValue(text, key, threshold)));
+    return hit;
+  };
+  const found = doc.map((p) => detect(p.text, p.key));
+  for (const g of groups) {
+    // The parts of a value split across fields are found by their place
+    // here, so all of them are marked, short ones too.
+    const whole = detect(g.joined, g.key).find(
+      (d) => d.entityType === g.entity && d.start === 0 && d.end === g.joined.length,
+    );
+    if (!whole) continue;
+    for (const i of g.parts) {
+      const end = doc[i]!.text.length;
+      if (!found[i]!.some((d) => d.start === 0 && d.end === end)) found[i] = [...found[i]!, { ...whole, end }];
+    }
+  }
+  return doc.flatMap((p, i) =>
+    found[i]!.map((d) => {
+      const [start, end] = place(p, d.start, d.end);
+      return { ...d, start, end };
+    }),
+  );
+}
+
+function detectValue(text: string, key: string, threshold: number): Detection[] {
+  if (text.length === 0) return [];
   const limit = maxChars();
   if (limit > 0 && text.length > limit) return wholeValue(text, OVERSIZE);
   try {
@@ -205,6 +250,7 @@ export function detectText(text: string, opts: DetectOptions = {}): Detection[] 
     for (const fn of CONTEXT_RECOGNIZERS) {
       for (const h of fn(n.text, key)) hits.push({ ...h, context: [] });
     }
+    if (jsonText()) for (const h of quotedPair(n.text)) hits.push({ ...h, context: [] });
     return finish(text, n, key, hits, threshold);
   } catch {
     return wholeValue(text, UNSCANNED);
@@ -233,7 +279,8 @@ export function leafText(v: unknown): string | null {
 /**
  * Every string-like leaf of a JSON-like payload with the key it sits under.
  * Object keys are leaves too (with the parent key as context). Array items
- * inherit the array's key.
+ * inherit the array's key. A value next to a label (`{field: "ssn", value:
+ * ...}`) is read under its label.
  */
 export function collectLeaves(payload: unknown, key = "", out: Array<[string, string]> = [], depth = 0): Array<[string, string]> {
   if (depth > 64) return out;
@@ -243,12 +290,12 @@ export function collectLeaves(payload: unknown, key = "", out: Array<[string, st
     for (const [k, v] of payload) {
       const ks = leafText(k);
       if (ks) out.push([ks, key]);
-      collectLeaves(v, ks ?? "", out, depth + 1);
+      collectLeaves(v, valueKey((name) => payload.get(name), ks ?? ""), out, depth + 1);
     }
   } else if (isWalkableObject(payload)) {
     for (const [k, v] of Object.entries(payload)) {
       if (k) out.push([k, key]);
-      collectLeaves(v, k, out, depth + 1);
+      collectLeaves(v, valueKey((name) => (Object.hasOwn(payload, name) ? payload[name] : undefined), k), out, depth + 1);
     }
   } else {
     const t = leafText(payload);
@@ -289,7 +336,20 @@ export function detectPayload(payload: unknown): Map<string, Detection[]> {
  * each call.
  */
 export function splitValues(): boolean {
-  const raw = typeof process !== "undefined" ? process.env?.TAINTWARD_SPLIT_VALUES : undefined;
+  return isOn("TAINTWARD_SPLIT_VALUES");
+}
+
+/**
+ * Read a string that holds a JSON object or array key by key, and "key":
+ * "value" pairs in other text (TAINTWARD_JSON_TEXT, the same setting as the
+ * Python SDK; on unless set to 0, false, no or off). Read on each call.
+ */
+export function jsonText(): boolean {
+  return isOn("TAINTWARD_JSON_TEXT");
+}
+
+function isOn(name: string): boolean {
+  const raw = typeof process !== "undefined" ? process.env?.[name] : undefined;
   return !raw || !["0", "false", "no", "off"].includes(raw.trim().toLowerCase());
 }
 
@@ -323,20 +383,35 @@ export function detectAll(payload: unknown): Detection[] {
 
 export const MASK_TOKEN: Record<Sensitivity, string> = { pii: "[PII]", secret: "[SECRET]" };
 
-/** Replace detected spans with [PII] / [SECRET]. Overlaps keep the longest span. */
+/**
+ * Replace detected spans with [PII] / [SECRET]. Overlaps keep the longest
+ * span; two that only partly overlap are masked together, so no part of
+ * either stays. A masked number of a JSON document gets quotes.
+ */
 export function maskText(text: string, detections: readonly Detection[]): string {
   if (!text) return text;
   const sorted = [...detections].sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
   const kept: Detection[] = [];
   for (const d of sorted) {
-    if (kept.length > 0 && d.start < kept[kept.length - 1]!.end) continue;
+    const last = kept[kept.length - 1];
+    if (last && d.start < last.end) {
+      if (d.end > last.end) {
+        kept[kept.length - 1] = { ...(d.sensitivity === "secret" ? d : last), start: last.start, end: d.end };
+      }
+      continue;
+    }
     kept.push(d);
   }
-  let out = text;
-  for (const d of kept.reverse()) {
-    out = out.slice(0, d.start) + MASK_TOKEN[d.sensitivity] + out.slice(d.end);
+  const bare = bareNumbers(text, kept);
+  let out = "";
+  let prev = 0;
+  for (const d of kept) {
+    const token = MASK_TOKEN[d.sensitivity];
+    const level = bare.get(`${d.start}:${d.end}`);
+    out += text.slice(prev, d.start) + (level === undefined ? token : quoted(token, level));
+    prev = d.end;
   }
-  return out;
+  return out + text.slice(prev);
 }
 
 /** Detect and mask one string. */

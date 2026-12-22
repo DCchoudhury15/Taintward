@@ -61,7 +61,8 @@ const NAME_KEY = new RegExp(
 
 const WHOLE_NAME = new RegExp(`^[\\s"']*(${NAME})[\\s"'.]*$`, "u");
 
-function keyedName(text: string, key: string): RawHit[] {
+/** A name that is the whole value under a name key. */
+export function keyedName(text: string, key: string): RawHit[] {
   if (!key || !NAME_KEY.test(key)) return [];
   const m = WHOLE_NAME.exec(text);
   if (!m || !isName(m[1]!)) return [];

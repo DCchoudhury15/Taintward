@@ -1905,6 +1905,547 @@
     }
    ],
    "out_of_scope": []
+  },
+  "json-record": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 57,
+     "end": 65,
+     "fingerprint": "0ba9b917"
+    },
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 81,
+     "end": 94,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 16,
+     "end": 20,
+     "fingerprint": "bf4fccd6"
+    },
+    {
+     "type": "PERSON",
+     "start": 37,
+     "end": 41,
+     "fingerprint": "4a2ac9c0"
+    }
+   ]
+  },
+  "json-record-indented": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 74,
+     "end": 82,
+     "fingerprint": "0ba9b917"
+    },
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 102,
+     "end": 115,
+     "fingerprint": "bee56797"
+    },
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 158,
+     "end": 174,
+     "fingerprint": "f7d54c22"
+    },
+    {
+     "type": "PHONE_NUMBER",
+     "start": 191,
+     "end": 204,
+     "fingerprint": "26c9ac89"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 25,
+     "end": 29,
+     "fingerprint": "bf4fccd6"
+    },
+    {
+     "type": "PERSON",
+     "start": 50,
+     "end": 54,
+     "fingerprint": "4a2ac9c0"
+    }
+   ]
+  },
+  "json-bare-number": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 8,
+     "end": 17,
+     "fingerprint": "1b58a22c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-escapes": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 38,
+     "end": 49,
+     "fingerprint": "b1ff0b07"
+    },
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 56,
+     "end": 72,
+     "fingerprint": "f7d54c22"
+    },
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 88,
+     "end": 96,
+     "fingerprint": "5fd34826"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-label": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 39,
+     "end": 48,
+     "fingerprint": "1b58a22c"
+    },
+    {
+     "type": "US_SSN",
+     "start": 63,
+     "end": 72,
+     "fingerprint": "1b58a22c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-split-object": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 27,
+     "end": 30,
+     "fingerprint": "7a4c5763"
+    },
+    {
+     "type": "US_SSN",
+     "start": 46,
+     "end": 48,
+     "fingerprint": "7a4c5763"
+    },
+    {
+     "type": "US_SSN",
+     "start": 65,
+     "end": 69,
+     "fingerprint": "7a4c5763"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-split-list": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 20,
+     "fingerprint": "9bbef194"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 24,
+     "end": 28,
+     "fingerprint": "9bbef194"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 32,
+     "end": 36,
+     "fingerprint": "9bbef194"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 40,
+     "end": 44,
+     "fingerprint": "9bbef194"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-repeated-key": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 14,
+     "end": 25,
+     "fingerprint": "b1ff0b07"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-nan": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 28,
+     "end": 41,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-value-as-key": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 2,
+     "end": 13,
+     "fingerprint": "b1ff0b07"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-not-quite": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 14,
+     "end": 27,
+     "fingerprint": "bee56797"
+    },
+    {
+     "type": "US_SSN",
+     "start": 38,
+     "end": 47,
+     "fingerprint": "1b58a22c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-in-json": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 107,
+     "end": 115,
+     "fingerprint": "0ba9b917"
+    },
+    {
+     "type": "US_SSN",
+     "start": 128,
+     "end": 137,
+     "fingerprint": "1b58a22c"
+    },
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 155,
+     "end": 168,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 58,
+     "end": 62,
+     "fingerprint": "bf4fccd6"
+    },
+    {
+     "type": "PERSON",
+     "start": 83,
+     "end": 87,
+     "fingerprint": "4a2ac9c0"
+    }
+   ]
+  },
+  "json-in-json-twice": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 38,
+     "end": 58,
+     "fingerprint": "5fd34826"
+    },
+    {
+     "type": "US_SSN",
+     "start": 86,
+     "end": 97,
+     "fingerprint": "b1ff0b07"
+    },
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 102,
+     "end": 118,
+     "fingerprint": "f7d54c22"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-in-json-split": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 29,
+     "end": 33,
+     "fingerprint": "9bbef194"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 39,
+     "end": 43,
+     "fingerprint": "9bbef194"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 49,
+     "end": 53,
+     "fingerprint": "9bbef194"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 59,
+     "end": 63,
+     "fingerprint": "9bbef194"
+    },
+    {
+     "type": "US_SSN",
+     "start": 84,
+     "end": 87,
+     "fingerprint": "7a4c5763"
+    },
+    {
+     "type": "US_SSN",
+     "start": 106,
+     "end": 108,
+     "fingerprint": "7a4c5763"
+    },
+    {
+     "type": "US_SSN",
+     "start": 128,
+     "end": 132,
+     "fingerprint": "7a4c5763"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "json-in-json-repeated-key": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 27,
+     "end": 38,
+     "fingerprint": "b1ff0b07"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "pairs-prose": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 82,
+     "end": 90,
+     "fingerprint": "0ba9b917"
+    },
+    {
+     "type": "US_SSN",
+     "start": 100,
+     "end": 109,
+     "fingerprint": "1b58a22c"
+    },
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 124,
+     "end": 137,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 41,
+     "end": 45,
+     "fingerprint": "bf4fccd6"
+    },
+    {
+     "type": "PERSON",
+     "start": 62,
+     "end": 66,
+     "fingerprint": "4a2ac9c0"
+    }
+   ]
+  },
+  "pairs-code-block": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 72,
+     "end": 80,
+     "fingerprint": "0ba9b917"
+    },
+    {
+     "type": "US_SSN",
+     "start": 92,
+     "end": 101,
+     "fingerprint": "1b58a22c"
+    },
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 118,
+     "end": 131,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 27,
+     "end": 31,
+     "fingerprint": "bf4fccd6"
+    },
+    {
+     "type": "PERSON",
+     "start": 50,
+     "end": 54,
+     "fingerprint": "4a2ac9c0"
+    }
+   ]
+  },
+  "pairs-json-lines": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 36,
+     "end": 49,
+     "fingerprint": "bee56797"
+    },
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 88,
+     "end": 101,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 16,
+     "end": 20,
+     "fingerprint": "bf4fccd6"
+    },
+    {
+     "type": "PERSON",
+     "start": 68,
+     "end": 72,
+     "fingerprint": "bf4fccd6"
+    }
+   ]
+  },
+  "pairs-cut-off": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 36,
+     "end": 49,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 16,
+     "end": 20,
+     "fingerprint": "bf4fccd6"
+    }
+   ]
+  },
+  "pairs-python-dict": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 36,
+     "end": 49,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 16,
+     "end": 20,
+     "fingerprint": "bf4fccd6"
+    }
+   ]
+  },
+  "pairs-ruby": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 36,
+     "end": 49,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 16,
+     "end": 20,
+     "fingerprint": "bf4fccd6"
+    }
+   ]
+  },
+  "pairs-log": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 59,
+     "end": 72,
+     "fingerprint": "bee56797"
+    }
+   ],
+   "out_of_scope": [
+    {
+     "type": "PERSON",
+     "start": 35,
+     "end": 39,
+     "fingerprint": "bf4fccd6"
+    }
+   ]
+  },
+  "pairs-escapes": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 18,
+     "end": 26,
+     "fingerprint": "e8d9583d"
+    },
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 44,
+     "end": 68,
+     "fingerprint": "b422e575"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "pairs-schema": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "pairs-not-closed": {
+   "spans": [],
+   "out_of_scope": []
   }
  }
 }

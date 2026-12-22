@@ -63,7 +63,7 @@ export function partText(v: unknown): string | null {
   return null;
 }
 
-function match(texts: string[], words: Set<string>): Omit<SplitCandidate, "parts"> | null {
+function match(texts: readonly string[], words: Set<string>): Omit<SplitCandidate, "parts"> | null {
   const joined = texts.join("");
   for (const t of TYPES) {
     if (!t.shape.test(joined)) continue;
@@ -103,6 +103,37 @@ function plan(keys: string[]): Array<[number[], Set<string>]> {
   return out;
 }
 
+/** A joined value to check, with the indexes of its parts. */
+export interface SplitGroup {
+  entity: string;
+  joined: string;
+  key: string;
+  parts: number[];
+}
+
+/**
+ * Candidates among the [key, part text] children of one object. `context` is
+ * the key of the object itself.
+ */
+export function dictGroups(items: ReadonlyArray<readonly [string, string]>, context: string): SplitGroup[] {
+  if (items.length < 2) return [];
+  const outer = context ? keyWords(context) : [];
+  const out: SplitGroup[] = [];
+  for (const [idx, words] of plan(items.map(([k]) => k))) {
+    const all = outer.length > 0 ? new Set([...words, ...outer]) : words;
+    const hit = match(idx.map((i) => items[i]![1]), all);
+    if (hit) out.push({ ...hit, parts: idx });
+  }
+  return out;
+}
+
+/** A candidate made of all the items of one list, under `context`. */
+export function listGroup(texts: readonly string[], context: string): SplitGroup[] {
+  if (texts.length < 2 || texts.length > MAX_PARTS || !context) return [];
+  const hit = match(texts, new Set(keyWords(context)));
+  return hit ? [{ ...hit, parts: texts.map((_, i) => i) }] : [];
+}
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
   const proto = Object.getPrototypeOf(v);
@@ -120,8 +151,7 @@ export function findSplit(payload: unknown): SplitCandidate[] {
       if (node.length >= 2 && node.length <= MAX_PARTS && key) {
         const texts = node.map(partText);
         if (texts.every((t) => t !== null)) {
-          const hit = match(texts as string[], new Set(keyWords(key)));
-          if (hit) out.push({ ...hit, parts: texts as string[] });
+          for (const g of listGroup(texts as string[], key)) out.push({ ...g, parts: texts as string[] });
           continue;
         }
       }
@@ -136,13 +166,7 @@ export function findSplit(payload: unknown): SplitCandidate[] {
           if (p !== null) parts.push([k, p]);
         }
       }
-      if (parts.length < 2) continue;
-      const outer = key ? keyWords(key) : [];
-      for (const [idx, words] of plan(parts.map(([k]) => k))) {
-        const all = outer.length > 0 ? new Set([...words, ...outer]) : words;
-        const hit = match(idx.map((i) => parts[i]![1]), all);
-        if (hit) out.push({ ...hit, parts: idx.map((i) => parts[i]![1]) });
-      }
+      for (const g of dictGroups(parts, key)) out.push({ ...g, parts: g.parts.map((i) => parts[i]![1]) });
     }
   }
   return out;
