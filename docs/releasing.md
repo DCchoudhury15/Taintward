@@ -34,17 +34,17 @@ The first successful upload creates the `taintward` project on PyPI.
 
 ## Cut a release
 
-1. Set the version in `taintward/__init__.py` (`__version__ = "0.4.0"`).
+1. Set the version in `taintward/__init__.py` (`__version__ = "0.4.1"`).
    This is the only place the Python version lives. The Helm chart gets the
    same version at release time, but also update `version` and `appVersion`
    in `deploy/helm/taintward/Chart.yaml` so local installs match.
-2. Add a `## 0.4.0` section at the top of `CHANGELOG.md`. Its text becomes
+2. Add a `## 0.4.1` section at the top of `CHANGELOG.md`. Its text becomes
    the release notes.
 3. Commit, merge to main, then tag and push the tag:
 
    ```bash
-   git tag -a v0.4.0 -m "Taintward 0.4.0"
-   git push origin v0.4.0
+   git tag -a v0.4.1 -m "Taintward 0.4.1"
+   git push origin v0.4.1
    ```
 
 4. Watch the run on GitHub (Actions > release). When it is green, the
@@ -78,11 +78,27 @@ Until then `helm install` cannot pull them.
 ## Check a release
 
 ```bash
-pip install taintward==0.4.0
-helm show chart oci://ghcr.io/dcchoudhury15/taintward/charts/taintward --version 0.4.0
-docker pull ghcr.io/dcchoudhury15/taintward/collector:0.4.0
-docker pull ghcr.io/dcchoudhury15/taintward/gateway:0.4.0
+pip install taintward==0.4.1
+helm show chart oci://ghcr.io/dcchoudhury15/taintward/charts/taintward --version 0.4.1
+docker pull ghcr.io/dcchoudhury15/taintward/collector:0.4.1
+docker pull ghcr.io/dcchoudhury15/taintward/gateway:0.4.1
 ```
+
+## npm package
+
+The TypeScript SDK (`packages/taintward-js`) has its own version, in its
+`package.json`, and is published by hand:
+
+```bash
+cd packages/taintward-js
+npm ci
+npm publish --access public --otp=CODE     # CODE from your authenticator app
+```
+
+`npm publish` first runs the type check, the tests and the build
+(`prepublishOnly`) and stops if one fails. `npm pack` makes the same file
+without uploading it. A version can be published only once: raise it with
+`npm version patch --no-git-tag-version` for the next release.
 
 ## Pinned dependencies
 

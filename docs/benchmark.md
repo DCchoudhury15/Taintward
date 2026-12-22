@@ -1314,6 +1314,42 @@ noise.
 * The street address rule (about 80 ms per MB of prose) could not be made
   faster this way: its matches have no fixed length.
 
+## Round 12: JSON inside strings and text
+
+Round 8 read a string that is a JSON document key by key. Two common shapes
+were still read as plain text, so a name or a password that only its key gives
+away was missed: a document inside a string of another one (an MCP result in a
+tool message) and JSON that is part of other text (after a few words, in a
+code block, one object per line, a Python dict).
+
+* A string value that is a JSON document is read the same way, at any depth.
+  Each hit is still a span of the outermost string, and a masked number inside
+  gets quotes that are valid at its depth.
+* `"key": "value"` pairs in other text get the key rules for secrets and
+  names. A password there needs a digit or a symbol, as in `password: x`.
+* Same data, code of 0.4.0 and of this round: ai4privacy is the same in every
+  number; gretel finds one more name (PERSON 1,921 to 1,922) with no new false
+  alarm.
+* The TypeScript SDK does the same, checked against Python on 229 cases. It
+  has no name model, so it gains more: 49 names on gretel, with one false
+  alarm ("Startup Carina"), and no change on ai4privacy.
+* Text built to be slow (200,000 quotes, backslashes or open pairs) takes
+  under 40 ms; a document 13 strings deep (66 KB) takes 24 ms to read.
+
+The same round made placeholders fast on big payloads. Before, each new value
+made the next string build one search pattern of all known values again, so
+the time grew with the square of the number of values. Now the map keeps a
+small index that only grows. Python, first call with an empty map, a name and
+an email in each row or message:
+
+| payload | before | after |
+|---|---|---|
+| 500 rows (dicts) | 2.3 s | 0.09 s |
+| 1,000 rows | 12.2 s | 0.13 s |
+| 16,000 rows | not measured | 3.6 s |
+| chat of 400 messages | 4.0 s | 0.3 s |
+| 480 KB of JSON text, sent again | 18.1 s | 2.0 s |
+
 ## Regression guard
 
 * The CI job `detection-bench` (GitHub) downloads the two outside

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 ### Security
 
@@ -13,6 +13,30 @@
   by chunk in a stream); the others answer with labels or numbers, so
   their request is redacted and the answer is returned as it is. The same
   in the TypeScript SDK (`protectOpenAI`).
+- A name or a password that only its JSON key gives away (`"first_name":
+  "Anna"`, `"password": "hunter2-Zebra"`) was sent as it is when the JSON was
+  inside a string of another JSON document, which is how an MCP result travels
+  in a tool message, or part of other text: after a few words, in a code
+  block, one object per line, cut off in the middle, or written as a Python
+  dict. The MCP gateway passed such a tool result to the agent, and stored it,
+  the same way. The gateway and both SDKs now read a document inside a string
+  key by key, at any depth, and use the same key rules for `"key": "value"`
+  pairs in text. In text a password needs a digit or a symbol, so the example
+  `{"password": "string"}` is left alone. On the two public data sets
+  (121,671 texts) the Python SDK gets no new false alarm; the TypeScript SDK
+  finds 49 more names, with one false alarm. `TAINTWARD_JSON_TEXT=0` turns
+  both off.
+- A value that already had a placeholder was sent as it is when a tool wrote
+  it with JSON escapes: `json.dumps` writes "Søren" as `S\u00f8ren`, which did
+  not match the known name. Known values are now also looked up decoded, in
+  both SDKs.
+- The TypeScript SDK read every JSON string (tool call arguments, a tool
+  result from `JSON.stringify`) as one long text, so names and passwords
+  under their keys were sent as they are. It now reads such a string key by
+  key, as the Python SDK does since 0.4.0. A value next to a label (`{field:
+  "ssn", value: ...}`) is read under its label, a redacted number in a JSON
+  string gets quotes so the string stays JSON, and `maskText` masks two
+  partly overlapping values together instead of leaving the end of one.
 - `tests/test_sdk_surface.py` calls every OpenAI and Anthropic SDK method
   that takes user content, with a name, an email and an SSN in it, and
   checks what goes out over HTTP. A call that sends the raw values fails
@@ -23,6 +47,25 @@
   goes around the protection shows up as a failed run. On the newest
   releases today (openai 3.74.1, anthropic 2.23.0) it found five more
   storage calls, now on the list and in the docs.
+
+### Fixed
+
+- Calls with placeholders got slower with the square of the number of values:
+  each new value made the next string build a search pattern of all known
+  values again. 1,000 rows with a name and an email took 12 s, now 0.13 s; a
+  chat of 400 messages with two values each took 4 s per call, now 0.3 s. The
+  same in the TypeScript SDK (2,000 rows: 11.7 s, now 0.15 s). The matches are
+  the same.
+- Placeholders for JSON text with many escaped values took a time that grew
+  with the square of its size, because the whole document was parsed again
+  for each of them. 4,000 rows with a name like "José García" (230 KB): 5.9 s
+  before, 0.8 s now. The same for values split across fields in JSON text
+  (4,000 rows, 306 KB: 2.5 s before, 0.4 s now).
+- The TypeScript SDK copied the whole text for every value it replaced. It now
+  builds the result in one pass (353 KB of JSON text with 10,000 values to
+  replace: 1.8 s before, 0.3 s now).
+- Tests that start a Vault or PostgreSQL container in Docker now remove its
+  volume too.
 
 ## 0.4.0
 
