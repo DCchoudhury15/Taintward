@@ -66,8 +66,9 @@ from taintward.sdk.recognizers_extra import (
     EXTRA_SECRET_TYPES,
     KEY_PATTERNS,
     build_extra_recognizers,
+    keyed_secret,
 )
-from taintward.sdk.recognizers_intl import INTL_TYPES
+from taintward.sdk.recognizers_intl import INTL_TYPES, secret_like
 from taintward.sdk.taint import TaintLabel
 
 log = logging.getLogger("taintward.detect")
@@ -1029,9 +1030,10 @@ class _Engine:
     def run_context(segs: list[_Segment]) -> None:
         # Most values in tool data have no digit (names, emails, keys, plan
         # names), and most context recognizers can only fire on one.
-        no_digit = tuple(fn for fn in CONTEXT_RECOGNIZERS if fn not in CONTEXT_DIGIT_ONLY)
+        every = (*CONTEXT_RECOGNIZERS, _quoted_pair)
+        no_digit = tuple(fn for fn in every if fn not in CONTEXT_DIGIT_ONLY)
         for s in segs:
-            for fn in (CONTEXT_RECOGNIZERS if _HAS_DIGIT(s.norm) else no_digit):
+            for fn in (every if _HAS_DIGIT(s.norm) else no_digit):
                 try:
                     found = fn(s.norm, s.key)
                 except Exception as exc:  # noqa: BLE001
@@ -1040,6 +1042,24 @@ class _Engine:
                 for etype, a, b, score in found:
                     if etype not in _noise_types:
                         s.results.append((etype, a, b, score, ()))
+
+
+def _quoted_pair(text: str, key_words: str) -> list[tuple]:
+    """Secrets and names under their key in JSON that is part of other text:
+    ``Customer: {"first_name": "Anna", "password": "x"}``, one object per
+    line, a Python dict (see _jsondoc.quoted_pairs). Text also holds examples
+    and schemas (``{"password": "string"}``), so here a password needs a
+    digit or a symbol, as in ``password: x``."""
+    if not _json_text:
+        return []
+    out = []
+    for key, value, a, b in _jsondoc.quoted_pairs(text):
+        if keyed_secret(value, key):
+            if secret_like(value):
+                out.append(("GENERIC_API_KEY", a, b, 0.6))
+        elif _key_names and _names.key_kind(key) == _names.NAME and _names.name_value(value):
+            out.append(("PERSON", a, b, _NER_SCORE))
+    return out
 
 
 # A hit can start this far after the end of its context word (_context_hit
@@ -1533,8 +1553,10 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
                 if whole is None:
                     continue
                 for j in idx:
-                    a, b = _jsondoc.span(doc[j], 0, len(doc[j][0]))
-                    if not any(d.start <= a and b <= d.end for d in dets):
+                    # Only a hit of the part itself can cover the part.
+                    size = len(doc[j][0])
+                    if not any(d.start == 0 and d.end == size for d in res[first + j]):
+                        a, b = _jsondoc.span(doc[j], 0, size)
                         dets.append(Detection(whole.entity_type, a, b, whole.score,
                                               whole.sensitivity, whole.fingerprint))
         out.append(dets)
@@ -1901,7 +1923,7 @@ def mask_text(text: str, detections: Iterable[Detection]) -> str:
     for start, end, sens in kept:
         token = _MASK_TOKEN.get(sens, "[REDACTED]")
         if bare and (start, end) in bare:
-            token = f'"{token}"'  # {"ssn": "[PII]"}, still JSON
+            token = _jsondoc.quoted(token, bare[start, end])  # {"ssn": "[PII]"}, still JSON
         pieces.append(text[prev:start])
         pieces.append(token)
         prev = end

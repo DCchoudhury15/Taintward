@@ -132,7 +132,7 @@ def pg_dsn():
                 time.sleep(0.5)
         yield dsn
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=60)
 
 
 @pytest.fixture(autouse=True)

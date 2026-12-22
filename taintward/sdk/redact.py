@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import bisect
 import enum
-import json
 import logging
 import os
 import re
@@ -348,7 +347,10 @@ class Redactor:
             kept.append([d.start, d.end, d])
         if "\\" in text and text.lstrip()[:1] in ("{", "["):
             kept = _whole_escapes(text, kept)
-        bare = _jsondoc.bare_numbers(text, [(a, b) for a, b, _ in kept])
+        places = [(a, b) for a, b, _ in kept]
+        bare = _jsondoc.bare_numbers(text, places)
+        real = (_jsondoc.real_values(text, places)
+                if placeholders is not None and destination == DEST_LLM else {})
         # Replacements are worked out from the last span to the first, as
         # always (placeholders are numbered in that order), then put together
         # in one pass: replacing span by span copied the whole text each time.
@@ -357,7 +359,7 @@ class Redactor:
             original = text[start:end]
             if placeholders is not None and destination == DEST_LLM:
                 redacted = placeholders.placeholder_for(
-                    _json_unescaped(text, original), getattr(d, "entity_type", None),
+                    real.get((start, end), original), getattr(d, "entity_type", None),
                     d.sensitivity)
             elif getattr(d, "entity_type", None) in (_OVERSIZE, _UNSCANNED):
                 # not scanned (too large, gap G10, or a recognizer raised on
@@ -367,7 +369,7 @@ class Redactor:
                 redacted = self.redact_value(original, d.sensitivity, destination,
                                              subject=subject)
             if bare and (start, end) in bare and not _jsondoc.is_number(redacted):
-                redacted = json.dumps(redacted)  # {"ssn": "[PII]"}, still JSON
+                redacted = _jsondoc.quoted(redacted, bare[start, end])  # {"ssn": "[PII]"}
             done.append((start, end, redacted))
         pieces: list[str] = []
         prev = 0
@@ -443,21 +445,6 @@ def _whole_escapes(text: str, kept: list[list]) -> list[list]:
     return merged
 
 
-def _json_unescaped(text: str, value: str) -> str:
-    """The real value of a span of a JSON document: "12 Main St\\nX" there is
-    "12 Main St" + newline + "X". The placeholder map keeps the real value;
-    restore escapes it again where it writes into JSON. Otherwise the value
-    came back with its escapes doubled."""
-    if "\\" not in value or text.lstrip()[:1] not in ("{", "["):
-        return value
-    try:
-        json.loads(text)
-        real = json.loads(f'"{value}"')
-    except ValueError:
-        return value  # not JSON, or the span is not inside one JSON string
-    return real if isinstance(real, str) else value
-
-
 def get_redactor() -> Redactor:
     global _DEFAULT
     if _DEFAULT is None:
@@ -474,6 +461,20 @@ def redact_value(value, sensitivity, destination, *, subject=None) -> str:
 def redact_text(text, detections, destination, *, subject=None, placeholders=None) -> str:
     return get_redactor().redact_text(text, detections, destination, subject=subject,
                                       placeholders=placeholders)
+
+
+def _known_spans(text: str, placeholders) -> list:
+    """Where ``text`` holds values the map already knows. In a JSON document
+    a value can be written with escapes (``json.dumps`` writes "José" as
+    "Jos\\u00e9"), so values with an escape are looked up decoded too."""
+    spans = list(placeholders.find_known(text))
+    if "\\" in text and _jsondoc.looks_like(text):
+        for part in _jsondoc.parts(text, "", False) or ():
+            if part[3] is not None:
+                for s in placeholders.find_known(part[0]):
+                    s.start, s.end = _jsondoc.span(part, s.start, s.end)
+                    spans.append(s)
+    return spans
 
 
 def _is_key_to_scan(k) -> bool:
@@ -511,7 +512,7 @@ def _walk_redact(value, destination, r, subject, placeholders, detect_text, safe
     if isinstance(value, str):
         ds = detect_text(value)
         if placeholders is not None:
-            ds = list(ds) + list(placeholders.find_known(value))
+            ds = list(ds) + _known_spans(value, placeholders)
         if any(d.is_sensitive for d in ds):
             return r.redact_text(value, ds, destination, subject=subject,
                                  placeholders=placeholders)

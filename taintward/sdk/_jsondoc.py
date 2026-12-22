@@ -9,9 +9,18 @@ place in the string, so detection can read them one by one, with their
 keys, and still report spans in the original text. Redaction and masking
 then work on the original string as before.
 
+A string in the document that is a JSON document itself is read the same
+way. That is how an MCP result travels in a model message:
+``{"type": "text", "text": "{\\"ssn\\": ...}"}``.
+
 Two kinds of JSON stay plain text: a key twice in one object (parsed, only
 the last value would be seen) and nesting deeper than MAX_DEPTH. So does
 anything this module cannot line up exactly with the parsed document.
+
+:func:`quoted_pairs` finds ``"key": "value"`` pairs in text that is not a
+JSON document: JSON after a few words or in a code block, one object per
+line, a document that was cut off, a Python dict. They get the same key
+rules for secrets and names.
 
 :func:`value_key` is the context rule for field/value records
 (``{"field": "ssn", "value": "536228491"}``, AWS tags ``{"Key": ...,
@@ -22,7 +31,8 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from bisect import bisect_left, bisect_right
+from typing import Any, Iterator
 
 from taintward.sdk import _names, _split
 
@@ -139,7 +149,23 @@ def _join_surrogates(text: str, pos: list[int]) -> tuple[str, list[int]]:
 Part = tuple[str, str, int, "list[int] | None"]
 
 
-def parts(text: str, key: str, name_keys: bool, groups: list | None = None) -> list[Part] | None:
+def _within(part: Part, base: int, pos: list[int] | None) -> Part:
+    """A part of a document that is a string value of another one, with its
+    place in the outer document. ``base`` and ``pos`` place that string."""
+    text, key, start, ipos = part
+    if ipos is not None:
+        ipos = [base + p for p in ipos] if pos is None else [pos[p] for p in ipos]
+        return text, key, ipos[0], ipos
+    if pos is None:
+        return text, key, base + start, None
+    end = start + len(text)
+    if pos[end] - pos[start] == len(text):  # no escape in it
+        return text, key, pos[start], None
+    return text, key, pos[start], pos[start:end + 1]
+
+
+def parts(text: str, key: str, name_keys: bool, groups: list | None = None,
+          numbers: dict[tuple[int, int], int] | None = None, depth: int = 1) -> list[Part] | None:
     """The keys and values of the JSON document ``text`` as (text, key,
     start, positions): ``start`` is where the value starts in ``text`` and
     ``positions`` maps each of its characters to ``text`` when they differ
@@ -153,6 +179,10 @@ def parts(text: str, key: str, name_keys: bool, groups: list | None = None) -> l
     ``groups``: when a list, the values that may be one value split across
     fields are added to it (see _split), as (entity type, joined value, key,
     indices into the returned parts).
+
+    ``numbers``: when a dict, it gets the place of every bare number, and how
+    many strings deep it is (0: a number of ``text`` itself, 1: of a document
+    in one of its strings). ``depth``: how deep ``text`` itself is nested.
     """
     try:
         doc = json.loads(text, object_pairs_hook=_no_duplicates)
@@ -175,6 +205,26 @@ def parts(text: str, key: str, name_keys: bool, groups: list | None = None) -> l
         if "\\u" in raw:
             decoded, pos = _join_surrogates(decoded, pos)
         return decoded, base, pos
+
+    def nested(v: str, k: str, depth: int, base: int, pos: list[int] | None) -> bool:
+        """Read a string value that is a JSON document itself."""
+        if not looks_like(v):
+            return False
+        sub_groups: list | None = None if groups is None else []
+        sub_numbers: dict[tuple[int, int], int] | None = None if numbers is None else {}
+        sub = parts(v, k, name_keys, sub_groups, sub_numbers, depth)
+        if sub is None:
+            return False
+        n0 = len(out)
+        out.extend(_within(p, base, pos) for p in sub)
+        if groups is not None and sub_groups:
+            groups.extend((etype, joined, ckey, [n0 + i for i in idx])
+                          for etype, joined, ckey, idx in sub_groups)
+        if numbers is not None and sub_numbers:
+            for (a, b), level in sub_numbers.items():
+                at = (base + a, base + b) if pos is None else (pos[a], pos[b])
+                numbers[at] = level + 1
+        return True
 
     def walk(v: Any, k: str, depth: int) -> None:
         if depth > MAX_DEPTH:
@@ -214,7 +264,7 @@ def parts(text: str, key: str, name_keys: bool, groups: list | None = None) -> l
             decoded, base, pos = string()
             if decoded != v:
                 raise _Mismatch("value")
-            if v:
+            if v and not nested(v, k, depth, base, pos):
                 out.append((v, k, base, pos))
         else:
             m = next(tokens, None)
@@ -222,9 +272,11 @@ def parts(text: str, key: str, name_keys: bool, groups: list | None = None) -> l
                 raise _Mismatch("token")
             if t is int or t is float:
                 out.append((m.group(), k, m.start(), None))
+                if numbers is not None:
+                    numbers[m.span()] = 0
 
     try:
-        walk(doc, key, 1)
+        walk(doc, key, depth)
     except (_Mismatch, RecursionError):
         return None
     if next(tokens, None) is not None:
@@ -239,22 +291,116 @@ def is_number(text: str) -> bool:
     return _NUMBER.fullmatch(text) is not None
 
 
-def bare_numbers(text: str, spans: list[tuple[int, int]]) -> set[tuple[int, int]]:
+def bare_numbers(text: str, spans: list[tuple[int, int]]) -> dict[tuple[int, int], int]:
     """The spans that are a whole number of the JSON document ``text`` (a
-    value such as ``"ssn": 536228491``, not digits inside a string). Their
-    replacement must be quoted, or the document is no longer JSON."""
+    value such as ``"ssn": 536228491``, not digits inside a string), or of a
+    document in one of its strings. Their replacement must be quoted, or the
+    document is no longer JSON: see :func:`quoted`. The value is how many
+    strings deep the number is."""
     if text.lstrip()[:1] not in ("{", "["):
-        return set()
+        return {}
     cand = {(a, b) for a, b in spans if _NUMBER.fullmatch(text, a, b)}
     if not cand:
-        return set()
-    try:
-        json.loads(text)
-    except (ValueError, RecursionError):
-        return set()
-    tokens = {m.span() for m in _TOKEN.finditer(text)
-              if m.group()[:1] in "-0123456789"}
-    return cand & tokens
+        return {}
+    numbers: dict[tuple[int, int], int] = {}
+    if parts(text, "", False, None, numbers) is None:
+        try:
+            json.loads(text)
+        except (ValueError, RecursionError):
+            return {}
+        # a key twice or too deep: still JSON
+        numbers = {m.span(): 0 for m in _TOKEN.finditer(text) if m.group()[:1] in "-0123456789"}
+    return {s: numbers[s] for s in cand if s in numbers}
+
+
+def quoted(value: str, level: int) -> str:
+    """``value`` as a JSON string, written ``level`` strings deep."""
+    out = json.dumps(value)
+    for _ in range(level):
+        out = json.dumps(out)[1:-1]
+    return out
+
+
+def real_values(text: str, spans: list[tuple[int, int]]) -> dict[tuple[int, int], str]:
+    """The real value of each span of the JSON document ``text`` that has an
+    escape in it: "12 Main St\\nX" there is "12 Main St" + newline + "X". The
+    placeholder map keeps the real value, and restore escapes it again where
+    it writes into JSON; otherwise the value came back with its escapes
+    doubled. Spans without an escape, and text that is not JSON, are left
+    out."""
+    todo = [(a, b) for a, b in spans if text.find("\\", a, b) >= 0]
+    if not todo or text.lstrip()[:1] not in ("{", "["):
+        return {}
+    out: dict[tuple[int, int], str] = {}
+    escaped = [(p[0], p[3]) for p in parts(text, "", False) or () if p[3] is not None]
+    starts = [pos[0] for _, pos in escaped]
+    left = []
+    for a, b in todo:
+        i = bisect_right(starts, a) - 1
+        if i >= 0:
+            value, pos = escaped[i]
+            lo, hi = bisect_left(pos, a), bisect_left(pos, b)
+            if hi < len(pos) and pos[lo] == a and pos[hi] == b:
+                out[a, b] = value[lo:hi]
+                continue
+        left.append((a, b))
+    if left:
+        # a key twice in one object, or a span that is not inside one value
+        try:
+            json.loads(text)
+        except (ValueError, RecursionError):
+            return out
+        for a, b in left:
+            try:
+                real = json.loads(f'"{text[a:b]}"')
+            except ValueError:
+                continue
+            if isinstance(real, str):
+                out[a, b] = real
+    return out
+
+
+# "password": "x", 'first_name': 'Anna', "token"=>"x". The quotes may have
+# backslashes before them: JSON inside a string of other text.
+_PAIR = re.compile(r"""(\\{0,7})(["'])([^"'\\\n]{1,64})\1\2\s{0,3}(?::|=>)\s{0,16}\1(["'])""")
+_PAIR_MAX = 200
+
+
+def quoted_pairs(text: str) -> Iterator[tuple[str, str, int, int]]:
+    """The ``"key": "value"`` pairs of a text, as (key, value, start, end):
+    the value with its JSON escapes decoded, and where it is in ``text``,
+    without spaces around it. Values over 200 characters are left out."""
+    if ":" not in text and "=>" not in text:
+        return
+    for m in _PAIR.finditer(text):
+        run, quote, start = len(m.group(1)), m.group(4), m.end()
+        stop = start + _PAIR_MAX + run + 1
+        end = text.find(quote, start, stop)
+        while end >= 0:
+            # The closing quote has the same backslashes as the opening one;
+            # more of them are part of the value.
+            n = end
+            while n > start and text[n - 1] == "\\":
+                n -= 1
+            if (end - n) % (2 * run + 2) == run:
+                break
+            end = text.find(quote, end + 1, stop)
+        if end < 0:
+            continue
+        end -= run
+        while start < end and text[start].isspace():
+            start += 1
+        while end > start and text[end - 1].isspace():
+            end -= 1
+        value = text[start:end]
+        if "\\" in value and quote == '"':
+            try:
+                for _ in range((run + 1).bit_length()):
+                    value = json.loads(f'"{value}"')
+            except ValueError:
+                value = text[start:end]
+        if value:
+            yield m.group(3), value, start, end
 
 
 def span(part: Part, a: int, b: int) -> tuple[int, int]:

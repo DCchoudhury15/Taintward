@@ -535,7 +535,7 @@ _XML_SECRET = re.compile(r"(?i)<((?:\w+:)?(?:password|passwd|secret|api_?key|acc
 _INLINE_SCORE = 0.5
 
 
-def _secret_like(value: str) -> bool:
+def secret_like(value: str) -> bool:
     """Has a digit or a symbol, so a plain word ("Required") is not taken."""
     value = value.rstrip(".")
     return (len(value) >= 6 and len(set(value)) > 2
@@ -550,7 +550,7 @@ def inline_secret(text: str, key_words: str) -> list[tuple]:
     out = []
     for m in _INLINE_SECRET.finditer(text):
         value = m.group(1).rstrip(".")
-        if _secret_like(value):
+        if secret_like(value):
             out.append(("GENERIC_API_KEY", m.start(1), m.start(1) + len(value), _INLINE_SCORE))
     if "<" in text:
         for m in _XML_SECRET.finditer(text):

@@ -120,6 +120,22 @@ def test_big_json_result_is_not_masked_whole(monkeypatch):
     assert SSN not in text
 
 
+@pytest.mark.parametrize("wrap", [
+    lambda record: json.dumps({"content": [{"type": "text", "text": record}]}),  # another server's result
+    lambda record: "Customer: " + record,
+    lambda record: "```json\n" + record + "\n```",
+])
+def test_a_record_inside_a_string_or_text_is_masked(wrap):
+    # Only their keys say that these two are a name and a password.
+    record = {"first_name": "zorblax", "password": "hunter2-Zebra", "note": "ok"}
+    result, exporter = _call("raw", {"text": wrap(json.dumps(record))})
+    text = result.content[0].text
+    stored = str([dict(s.attributes) for s in exporter.get_finished_spans()])
+    for secret in ("zorblax", "hunter2-Zebra"):
+        assert secret not in text and secret not in stored
+    assert "ok" in text and wrap("X").split("X")[0] in text
+
+
 def test_duplicate_keys_are_read_as_text():
     # Parsed, only the last "note" would be read and the SSN in the first
     # one would go to the agent unread.

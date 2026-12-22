@@ -87,7 +87,7 @@ def hcvault():
             K._vault_request("POST", "transit/keys/taintward", {"type": "aes256-gcm96"})
             yield addr
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=60)
 
 
 @pytest.fixture(scope="module")
@@ -117,7 +117,7 @@ def localstack():
             kms.create_alias(AliasName="alias/taintward", TargetKeyId=arn)
             yield arn
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=60)
 
 
 @pytest.fixture

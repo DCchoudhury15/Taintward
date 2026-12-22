@@ -19,7 +19,10 @@ import asyncio
 import contextvars
 import importlib.util
 import json
+import random
+import re
 import threading
+import time
 
 import pytest
 from opentelemetry.sdk.resources import Resource
@@ -147,6 +150,37 @@ class TestPlaceholderMap:
         m.placeholder_for("Zork Quux", "PERSON")
         spans = m.find_known("hi Zork Quux, not Zork Quuxes")
         assert [(s.start, s.end, s.entity_type) for s in spans] == [(3, 12, "PERSON")]
+
+    def test_find_known_is_the_same_as_one_pattern_of_all_values(self):
+        # Whole words, from the left, the longest value where several start.
+        rng = random.Random(7)
+
+        def word(longest):
+            return "".join(rng.choices("ab7- é", k=rng.randint(1, longest)))
+
+        found = 0
+        for _ in range(3000):
+            m, values = PlaceholderMap(), [word(7) for _ in range(rng.randint(0, 8))]
+            for v in values:
+                m.placeholder_for(v, "PERSON")
+            text = "".join(rng.choice([*values, word(3)]) for _ in range(rng.randint(0, 8)))
+            known = sorted((v for v in values if len(v) >= 3), key=len, reverse=True)
+            alt = "|".join(map(re.escape, known)) or "(?!)"
+            want = [x.span() for x in
+                    re.finditer(rf"(?<![0-9A-Za-z])(?:{alt})(?![0-9A-Za-z])", text)]
+            assert [(s.start, s.end) for s in m.find_known(text)] == want, (values, text)
+            found += len(want)
+        assert found > 1000
+
+    def test_a_growing_map_does_not_slow_down_the_next_string(self):
+        # Every new value made the next string build a pattern of all known
+        # values again: 1,000 rows took 12 s, 2,000 rows four times that.
+        m = PlaceholderMap()
+        t0 = time.perf_counter()
+        for i in range(3000):
+            m.placeholder_for(f"user{i}@example.com", "EMAIL_ADDRESS")
+            assert len(m.find_known(f"mail user{i}@example.com or user{i}@example.community")) == 1
+        assert time.perf_counter() - t0 < 5  # about 0.02 s
 
     def test_clear(self):
         m = PlaceholderMap()

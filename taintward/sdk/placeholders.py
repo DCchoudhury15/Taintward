@@ -52,6 +52,7 @@ import hmac
 import json
 import logging
 import re
+import string
 import threading
 import unicodedata
 from typing import Any, Iterator, Mapping
@@ -145,6 +146,9 @@ _LABEL_SAFE = re.compile(r"[^A-Z0-9]+")
 # Known values shorter than this are not force-redacted by find_known: a two
 # letter value would match inside too many unrelated words.
 _MIN_KNOWN_LEN = 3
+# Every place where a known value may start: not inside a word.
+_KNOWN_AT = re.compile(rf"(?<![0-9A-Za-z])(?=(.{{{_MIN_KNOWN_LEN}}}))", re.DOTALL)
+_ALNUM = frozenset(string.digits + string.ascii_letters)
 
 # Link and image addresses (gap G1). A placeholder is inside one when
 # * the word it is part of starts a URL (a scheme, "www.", or a host written
@@ -286,7 +290,10 @@ class PlaceholderMap:
         # about <SSN_1>): never given to a value, so restore leaves them as
         # they are. See reserve().
         self._reserved: set[str] = set()
-        self._known_re: re.Pattern | None = None
+        # The first characters of the known values -> the lengths of the values
+        # that start with them, longest first. See find_known().
+        self._known: dict[str, tuple[int, ...]] = {}
+        self._labels: set[str] = set()  # PERSON, SSN, ... of the placeholders so far
         self._vault = vault
         self.tolerant = tolerant
         self.restore_in_urls = (restore_in_urls_default() if restore_in_urls is None
@@ -333,8 +340,12 @@ class PlaceholderMap:
 
     def _remember(self, placeholder: str, entry: _Entry) -> None:
         self._by_placeholder[placeholder] = entry
+        self._labels.add(placeholder[1:-1].rsplit("_", 1)[0])
         self._by_value.setdefault(entry.value, placeholder)
-        self._known_re = None
+        n, start = len(entry.value), entry.value[:_MIN_KNOWN_LEN]
+        if n >= _MIN_KNOWN_LEN and n not in self._known.get(start, ()):
+            # A new tuple, not a change in place: find_known takes no lock.
+            self._known[start] = tuple(sorted((*self._known.get(start, ()), n), reverse=True))
 
     # --- public API --------------------------------------------------------
 
@@ -424,24 +435,29 @@ class PlaceholderMap:
         """Spans of values this map already knows, found by exact match.
 
         Used together with the detector so a known value is redacted even
-        where the detector would miss it (for example a bare name)."""
-        if not text:
-            return []
-        with self._lock:
-            if self._known_re is None:
-                vals = sorted((v for v in self._by_value if len(v) >= _MIN_KNOWN_LEN),
-                              key=len, reverse=True)
-                if not vals:
-                    return []
-                alt = "|".join(re.escape(v) for v in vals)
-                self._known_re = re.compile(rf"(?<![0-9A-Za-z])(?:{alt})(?![0-9A-Za-z])")
-            pattern = self._known_re
-            entries = {v: self._by_placeholder[p] for v, p in self._by_value.items()}
-        out = []
-        for m in pattern.finditer(text):
-            e = entries.get(m.group(0))
-            if e is not None:
-                out.append(KnownSpan(e.entity_type, m.start(), m.end(), e.sensitivity))
+        where the detector would miss it (for example a bare name). Whole
+        words only, and the longest value where several start.
+
+        The time depends on the text, not on how many values are known: this
+        runs on every string of a payload while the map grows."""
+        out: list[KnownSpan] = []
+        if not self._known:
+            return out
+        end = 0
+        for m in _KNOWN_AT.finditer(text):
+            lengths = self._known.get(m[1])
+            start = m.start()
+            if lengths is None or start < end:
+                continue
+            for n in lengths:
+                stop = start + n
+                if stop > len(text) or text[stop:stop + 1] in _ALNUM:
+                    continue
+                e = self._by_placeholder.get(self._by_value.get(text[start:stop], ""))
+                if e is not None:
+                    out.append(KnownSpan(e.entity_type, start, stop, e.sensitivity))
+                    end = stop
+                    break
         return out
 
     def restore_text(self, text: str, before: str = "", *, spaced: bool = True) -> str:
@@ -536,17 +552,13 @@ class PlaceholderMap:
 
     # --- tolerant restore --------------------------------------------------
 
-    def _labels(self) -> set[str]:
-        with self._lock:
-            return {p[1:-1].rsplit("_", 1)[0] for p in self._by_placeholder}
-
     def _resolve(self, label: str, num: str, *, alias: bool) -> _Entry | None:
         try:
             n = int(num)
         except ValueError:
             return None
         entry = self._entry(f"<{label}_{n}>")
-        if entry is None and alias and label in _ALIASES and label not in self._labels():
+        if entry is None and alias and label in _ALIASES and label not in self._labels:
             entry = self._entry(f"<{_ALIASES[label]}_{n}>")
         return entry
 
@@ -612,7 +624,7 @@ class PlaceholderMap:
         return None, "lost"
 
     def _unknown_kind(self, label: str) -> str:
-        if label in self._labels() or label in _VOCAB:
+        if label in self._labels or label in _VOCAB:
             return "unknown"
         return "ignore"
 
@@ -664,9 +676,8 @@ class PlaceholderMap:
                     kind = "blocked"
                 if kind in out:
                     out[kind].append(m.group(0).strip())
-        labels = self._labels()
         for m in _NUMBERLESS_RE.finditer(text):
-            if _norm_label(m.group(1)) in labels:
+            if _norm_label(m.group(1)) in self._labels:
                 out["lost"].append(m.group(0))
         return out
 
@@ -739,7 +750,8 @@ class PlaceholderMap:
             self._by_placeholder.clear()
             self._counts.clear()
             self._reserved.clear()
-            self._known_re = None
+            self._known.clear()
+            self._labels.clear()
 
     def forget_conversation(self) -> int:
         """Erase this conversation's placeholders from memory and the vault."""

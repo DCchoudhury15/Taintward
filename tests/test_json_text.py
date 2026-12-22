@@ -6,8 +6,14 @@ JSON kept valid by redaction, and masking in one pass.
 * A key twice in one object, deep nesting or anything that does not line
   up with the parsed document is read as plain text, as before.
 * ``{"field": "ssn", "value": ...}`` reads the value under its label.
+* A document inside a string of another one (an MCP result) is read the
+  same way.
+* ``"key": "value"`` pairs in text that is not a JSON document (JSON after a
+  few words, in a code block, one object per line, a Python dict) get the key
+  rules for secrets and names.
 * A bare JSON number that is masked or redacted gets quotes, so the
   document stays JSON.
+* A value the placeholder map knows is found when it is written with escapes.
 * Masking and redaction build their result in one pass.
 
 If one of these goes back to how it was, a test here fails.
@@ -23,6 +29,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from taintward.sdk import _jsondoc, detect
+from taintward.sdk.placeholders import PlaceholderMap
 from taintward.sdk.redact import get_redactor, redact_payload
 
 
@@ -95,6 +102,133 @@ def test_escaped_surrogate_pairs_are_one_character():
     assert value == "\U0001F600 Lena"
     s, e = _jsondoc.span((value, "", 0, pos), 2, 6)
     assert text[s:e] == "Lena"
+
+
+# --- a document inside a string ------------------------------------------------------
+
+def test_a_document_in_a_string_is_read_with_its_keys():
+    inner = json.dumps({"ssn": 7, "note": "a\nb"})
+    doc = json.dumps([{"type": "text", "text": inner}, "[not json]", "{}"])
+    numbers: dict = {}
+    got = [(text, key) for text, key, _, _ in _jsondoc.parts(doc, "", False, None, numbers)]
+    assert got == [("type", ""), ("text", "type"), ("text", ""), ("ssn", "text"), ("7", "ssn"),
+                   ("note", "text"), ("a\nb", "note"), ("[not json]", "")]
+    ((a, b), level), = numbers.items()
+    assert (doc[a:b], level) == ("7", 1)
+
+
+@pytest.mark.parametrize("inner", [
+    '{"note": "SSN 536-22-8491", "note": "ok"}',  # a key twice
+    "[" * 98 + "1" + "]" * 98,                       # with the outer levels, over 100 deep
+    "{'a': 1}", "[1, 2", "{} {}",
+])
+def test_a_string_that_is_not_a_plain_document_stays_text(inner):
+    parts = _jsondoc.parts(json.dumps([[{"k": inner}]]), "", True)
+    assert [p[0] for p in parts] == ["k", inner]
+
+
+@settings(max_examples=200, deadline=None)
+@given(doc=st.dictionaries(st.text(max_size=6), json_values, max_size=4),
+       levels=st.integers(1, 3), ascii_only=st.booleans())
+def test_every_part_of_a_document_in_a_string_maps_back(doc, levels, ascii_only):
+    text = json.dumps(doc, ensure_ascii=ascii_only)
+    flat = _jsondoc.parts(text, "", True)
+    for _ in range(levels):
+        text = json.dumps({"text": text}, ensure_ascii=ascii_only)
+    parts = _jsondoc.parts(text, "", True)[levels:]  # without the "text" keys
+    assert [p[0] for p in parts] == [p[0] for p in flat]
+    for part in parts:
+        value = part[0]
+        s, e = _jsondoc.span(part, 0, len(value))
+        raw = text[s:e]
+        for _ in range(levels + 1):
+            raw = json.loads(f'"{raw}"')
+        assert raw == value
+
+
+RECORD = {"first_name": "Anna", "last_name": "Roth", "city": "Basel", "ssn": 536228491,
+          "address": "12 Main St\nBoston", "password": 'a"b\\c1-Zebra', "note": "ok"}
+
+
+def _mcp(record: dict) -> str:
+    return json.dumps({"content": [{"type": "text", "text": json.dumps(record)}]})
+
+
+def _inner(text: str) -> dict:
+    return json.loads(json.loads(text)["content"][0]["text"])  # valid JSON at both levels
+
+
+@pytest.mark.parametrize("dest", ["external", "llm", "log"])
+def test_a_document_in_a_string_is_redacted_and_stays_json(dest):
+    m = PlaceholderMap() if dest == "llm" else None
+    got = _inner(redact_payload(_mcp(RECORD), dest, placeholders=m))
+    assert (got["city"], got["note"]) == ("Basel", "ok")
+    for key in ("first_name", "last_name", "ssn", "password"):
+        assert isinstance(got[key], str) and str(RECORD[key]) not in got[key], key
+    assert "12 Main St" not in got["address"] and got["address"].endswith("\nBoston")
+    if m is not None:
+        assert _inner(m.restore_text(json.dumps({"content": [{"type": "text", "text": json.dumps(
+            got)}]}))) == {**RECORD, "ssn": str(RECORD["ssn"])}
+        assert m.lookup(got["password"]) == RECORD["password"]  # the real value, no escapes
+
+
+def test_split_values_in_a_document_in_a_string_are_marked():
+    doc = _mcp({"ssn_area": "234", "ssn_group": 12, "ssn_serial": "1234"})
+    assert _inner(redact_payload(doc, "external")) == {
+        "ssn_area": "[PII]", "ssn_group": "[PII]", "ssn_serial": "[PII]"}
+
+
+# --- "key": "value" pairs in other text ----------------------------------------------
+
+PAIRS = '{"first_name": "Anna", "password": "hunter2-Zebra"}'
+
+
+@pytest.mark.parametrize("text", [
+    f"Summarize this customer: {PAIRS}",
+    f"```json\n{json.dumps(json.loads(PAIRS), indent=2)}\n```",
+    f"{PAIRS}\n{PAIRS}",
+    PAIRS[:-1] + ', "items": [1, 2',                             # cut off
+    str(json.loads(PAIRS)),                                      # a Python dict
+    PAIRS.replace(": ", "=>"),                                   # Ruby
+    f"level=info msg={json.dumps(PAIRS)}",                      # escaped quotes
+    f"x {json.dumps(json.dumps(PAIRS))}",                       # twice
+], ids=["prose", "code-block", "json-lines", "cut-off", "python-dict", "ruby", "log", "log-twice"])
+def test_pairs_in_other_text_get_the_key_rules(text):
+    hits = _hits(text)
+    assert ("GENERIC_API_KEY", "hunter2-Zebra") in hits
+    assert ("PERSON", "Anna") in hits
+    detect.set_json_text(False)
+    assert ("GENERIC_API_KEY", "hunter2-Zebra") not in _hits(text)
+
+
+@pytest.mark.parametrize("text", [
+    'the schema is {"password": "string", "token": "required"}',
+    'saw "password": "" and "password": "   "',
+    '{"file_name": "Anna"} and {"first_name": "unknown"}',
+    '"password": "hunter2-Zebra',                              # never closed
+    '"password": "' + "x1-" * 70 + '" is over 200 characters',
+    'password" : hunter2, "a", "b"',
+])
+def test_pairs_that_are_left_alone(text):
+    got = [(k, v) for k, v, _, _ in _jsondoc.quoted_pairs(text)]
+    assert not {t for t, _ in _hits(text)} & {"GENERIC_API_KEY", "PERSON"}, got
+
+
+def test_a_pair_with_escapes_covers_the_whole_value():
+    text = r'got {"full_name": "Jos\u00e9 Garc\u00eda", "password": "a\"b\\c1 "} back'
+    pairs = [(k, v, text[a:b]) for k, v, a, b in _jsondoc.quoted_pairs(text)]
+    assert pairs == [("full_name", "José García", r"Jos\u00e9 Garc\u00eda"),
+                     ("password", 'a"b\\c1', r'a\"b\\c1')]
+    assert ("PERSON", r"Jos\u00e9 Garc\u00eda") in _hits(text)
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.text(alphabet='ab"\'\\:=> \n{}', max_size=60))
+def test_pairs_never_raise_and_stay_in_the_text(text):
+    end = 0
+    for _, value, a, b in _jsondoc.quoted_pairs(text):
+        assert end <= a < b <= len(text) and value
+        end = b
 
 
 # --- detection on JSON strings -------------------------------------------------------
@@ -195,9 +329,32 @@ def test_an_internal_token_for_a_number_stays_a_number():
 
 
 def test_numbers_inside_strings_are_not_quoted():
-    assert _jsondoc.bare_numbers('{"note": "a: 10, b"}', [(13, 15)]) == set()
-    assert _jsondoc.bare_numbers('{"n": 10}', [(6, 8)]) == {(6, 8)}
-    assert _jsondoc.bare_numbers('not json 10', [(9, 11)]) == set()
+    assert _jsondoc.bare_numbers('{"note": "a: 10, b"}', [(13, 15)]) == {}
+    assert _jsondoc.bare_numbers('{"n": 10}', [(6, 8)]) == {(6, 8): 0}
+    assert _jsondoc.bare_numbers('not json 10', [(9, 11)]) == {}
+
+
+@pytest.mark.parametrize("name", ["Zoë Quill", "Søren Ødegård", "李小龙"])
+def test_a_known_value_is_found_when_it_is_written_with_escapes(name):
+    # json.dumps writes "\\u00eb": the raw text never matched, and a name that
+    # was <PERSON_1> in one message went out in the next one.
+    m = PlaceholderMap()
+    m.placeholder_for(name, "PERSON", detect.Sensitivity.PII)
+    out = redact_payload(json.dumps({"ref": f"case-{name}-7"}), "llm", placeholders=m)
+    assert out == '{"ref": "case-<PERSON_1>-7"}'
+
+
+def test_escaped_values_do_not_read_the_document_again_for_each(monkeypatch):
+    calls: list[int] = []
+    real = _jsondoc.parts
+    monkeypatch.setattr(_jsondoc, "parts", lambda *a: calls.append(1) or real(*a))
+    monkeypatch.setattr(_jsondoc.json, "loads",
+                        lambda *a, _l=json.loads, **kw: calls.append(1) or _l(*a, **kw))
+    names = [f"José {w}" for w in ("Garcia", "Lopez", "Ruiz", "Vega", "Soto", "Mora") * 5]
+    doc = json.dumps([{"full_name": n} for n in names])
+    detect.clear_cache()
+    out = redact_payload(doc, "llm", placeholders=PlaceholderMap())
+    assert out.count("<PERSON_") == 30 and len(calls) <= 8
 
 
 # --- one pass ----------------------------------------------------------------------------
