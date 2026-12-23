@@ -1,0 +1,102 @@
+@font-face { font-family: Head; font-display: swap; src: url(fonts/serif.woff2) format('woff2') }
+@font-face { font-family: Text; font-weight: 400 800; font-stretch: 75% 125%; font-display: swap; src: url(fonts/sans.woff2) format('woff2') }
+@font-face { font-family: Mono; font-weight: 500; font-display: swap; src: url(fonts/mono-500.woff2) format('woff2') }
+@font-face { font-family: Mono; font-weight: 700; font-display: swap; src: url(fonts/mono-700.woff2) format('woff2') }
+@font-face { font-family: Ink; font-display: swap; src: url(fonts/ink2.woff2) format('woff2') }
+:root {
+  --bg: #050a09; --ink: #efe8d8; --text: #bcc7be; --dim: #8b9991;
+  --brass: #d3a75c; --paper: #e8dfca; --print: #17211c; --model: #a497de; --api: #7fb0d4; --db: #6cc4a2; --bad: #b3263f;
+  --pad: max(22px, 5vw); --u: min(1vw, 1.98vh);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .38 0 0 0 0 .30 0 0 0 0 .18 0 0 0 .32 -.05'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+* { box-sizing: border-box; margin: 0; padding: 0 }
+html { background: var(--bg); scroll-behavior: smooth; -webkit-text-size-adjust: 100% }
+body { color: var(--text); font: 400 clamp(16px, calc(var(--u) * 1.16), 22px)/1.5 Text, system-ui, sans-serif; overflow-x: hidden; -webkit-font-smoothing: antialiased }
+a { color: inherit } button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent }
+h1, h2 { font: 400 1em/1.04 Head, Georgia, serif; color: var(--ink); letter-spacing: -.012em; text-wrap: balance }
+h1 { font-size: calc(var(--u) * 4.9) } h2 { font-size: calc(var(--u) * 3.7) } b, strong { font-weight: 600; color: var(--ink) }
+.off { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .9s } .ready #c { opacity: 1 } #c.over { cursor: pointer }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px }
+
+header { position: absolute; z-index: 5; inset: 0 0 auto; padding: 22px var(--pad); display: flex; align-items: center; gap: 36px; pointer-events: none } header a { pointer-events: auto; text-decoration: none }
+.logo { display: flex; gap: 11px; align-items: center; color: var(--ink); font-weight: 700; font-size: 1.12em; letter-spacing: -.005em } .logo svg { width: 25px; height: 25px }
+header nav { display: flex; gap: 26px; flex: 1; font-size: .95em } header nav a { color: var(--text) } header nav a:hover { color: var(--ink) }
+.get { height: 48px; padding: 0 22px; display: inline-flex; align-items: center; border-radius: 4px; background: var(--brass); color: #171003; font-weight: 700; text-decoration: none; white-space: nowrap; box-shadow: 0 4px 0 #7d5f2b; transition: transform .07s, box-shadow .07s, background .15s } .get:hover { background: #e6bd76 } .get:active { transform: translateY(4px); box-shadow: 0 0 0 #7d5f2b }
+.more { text-underline-offset: 5px; text-decoration-color: #6b7a72; text-decoration-thickness: 1px; white-space: nowrap } .more:hover { color: var(--ink) }
+.acts { display: flex; gap: 14px 26px; align-items: center; flex-wrap: wrap }
+.key { height: 54px; padding: 0 25px; border-radius: 4px; font-weight: 700; color: #171003; background: var(--paper); box-shadow: 0 5px 0 #8d8063; transition: transform .07s, box-shadow .07s, background .15s; white-space: nowrap } .key:hover { background: #fbf4e2 } .key:active { transform: translateY(5px); box-shadow: 0 0 0 #8d8063 } .key.small { height: 48px }
+
+/* the message with its private parts */
+.lead { color: var(--dim) } .msg { font-size: 1.1em; line-height: 1.8; color: var(--ink); text-wrap: pretty; overflow-wrap: break-word }
+mark { font: 700 .87em/1 Mono, monospace; color: #14100a; background: var(--paper); border-radius: 3px; padding: .22em .42em .24em; -webkit-box-decoration-break: clone; box-decoration-break: clone; white-space: nowrap } mark.model { background: var(--model) } mark.api { background: var(--api) } mark.db { background: var(--db) } mark.gap { background: none; color: var(--brass); box-shadow: inset 0 0 0 1px rgba(211, 167, 92, .6) }
+
+/* text next to the case: a soft dark side under it */
+.hero::before, .pin::before, .sec::before { content: ''; position: absolute; z-index: -1; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(5, 10, 9, .84), rgba(5, 10, 9, .62) 30%, rgba(5, 10, 9, 0) 47%) }
+.pin::before { background: radial-gradient(56vw 50vh at 16vw 20vh, rgba(5, 10, 9, .86), rgba(5, 10, 9, .6) 46%, rgba(5, 10, 9, 0)) } .sec::before { inset: -18vh 0; -webkit-mask: linear-gradient(transparent, #000 20vh, #000 calc(100% - 20vh), transparent); mask: linear-gradient(transparent, #000 20vh, #000 calc(100% - 20vh), transparent) } .right::before { transform: scaleX(-1) } .wide::before { background: rgba(5, 10, 9, .34) }
+
+.hero { position: relative; z-index: 1; height: 100vh; height: 100svh; min-height: 560px; pointer-events: none } .hero a, .hero button { pointer-events: auto }
+.say { position: absolute; left: var(--pad); top: 13vh; width: min(37vw, 720px) } .say p { margin-top: 2.2vh; max-width: 25em; text-wrap: balance }
+.call { position: absolute; left: var(--pad); bottom: 5.4vh; width: min(37vw, 720px) } .call .msg { min-height: 5.4em; margin: 2px 0 .3em } .do { display: flex; gap: 20px; align-items: center } .do p { line-height: 1.35; text-wrap: pretty }
+#note { position: absolute; z-index: 3; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .16s; background: var(--paper); color: var(--print); padding: .5em .85em .55em; border-radius: 3px; box-shadow: 0 10px 26px rgba(0, 0, 0, .55); font-weight: 600; line-height: 1.3; width: max-content; max-width: 17em } #note.on { opacity: 1 } #note.yes { background: var(--brass) }
+.spots button { position: absolute; left: 0; top: 0; pointer-events: none; border-radius: 6px }
+
+.trip { position: relative; z-index: 1; height: 440vh; pointer-events: none } .pin { position: sticky; top: 0; height: 100vh; height: 100svh; padding: 12.5vh var(--pad) 0 } .trip .col { width: 47vw } .trip h2 { white-space: nowrap; font-size: min(calc(var(--u) * 3.7), 3.45vw) }
+.steps { position: relative; margin-top: 1.8vh; width: min(38vw, 720px) } .step { position: absolute; inset: 0 0 auto; opacity: 0; transform: translateY(14px); transition: opacity .28s, transform .28s } .step.on { opacity: 1; transform: none; transition-delay: .12s } .step.gone { transform: translateY(-14px) } .step .msg { margin-top: .35em }
+
+.sec { position: relative; z-index: 1; min-height: 100vh; min-height: 100svh; margin-top: 46vh; padding: 9vh var(--pad); display: flex; align-items: center; pointer-events: none } .sec .col > *, .sec .row > * { pointer-events: auto }
+.col { width: min(38vw, 740px) } .right .col { margin-left: auto } .col p { text-wrap: pretty } .sec h2 + p { margin-top: 1.9vh }
+
+/* where the call goes: three luggage tags */
+.tags { display: flex; flex-direction: column; align-items: flex-start; gap: 13px; margin: 2.6vh 0 2vh } .tags button { filter: drop-shadow(0 7px 9px rgba(0, 0, 0, .55)); transition: transform .22s cubic-bezier(.3, 1.5, .5, 1), filter .2s; --c: var(--model) } .tags [data-to=api] { --c: var(--api) } .tags [data-to=db] { --c: var(--db) }
+.tags span { display: flex; align-items: center; height: calc(var(--u) * 3.9); min-height: 50px; min-width: 13.4em; padding: 0 1.1em .1em 2.35em; font: 400 1.5em/1 Head, serif; color: #14100a; background: radial-gradient(circle at 1.35em 50%, transparent .2em, #7a5a26 .22em, #d9b061 .3em, #a97f3a .42em, var(--c) .44em) var(--c); -webkit-mask: radial-gradient(circle at 1.35em 50%, transparent .2em, #000 .22em); mask: radial-gradient(circle at 1.35em 50%, transparent .2em, #000 .22em); clip-path: polygon(1.15em 0, 100% 0, 100% 100%, 1.15em 100%, 0 66%, 0 34%) }
+.tags button:not(.on) { filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .5)) brightness(.66) saturate(.85) } .tags button:not(.on):hover { filter: drop-shadow(0 5px 8px rgba(0, 0, 0, .5)) brightness(.8) } .tags button.on { transform: translateX(1.5em) }
+#destMsg { min-height: 5.4em } #destSay { min-height: 4.5em }
+
+/* own words */
+.sheet, .paper, .receipt { color: var(--print); background: var(--grain), var(--paper); border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), 0 2px 3px rgba(0, 0, 0, .45), 0 22px 40px rgba(0, 0, 0, .5) }
+.sheet { margin: 2.2vh 0 1.5vh; transform: rotate(-.5deg) } textarea { display: block; width: 100%; padding: 1em 1.15em; font: 500 1.02em/1.55 Text, sans-serif; color: var(--print); background: none; border: 0; resize: none; caret-color: var(--bad) } textarea:focus { outline: none } .sheet:focus-within { box-shadow: 0 0 0 2px var(--brass), 0 22px 40px rgba(0, 0, 0, .5) }
+.picks { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-bottom: 1.8vh } .picks button { color: var(--text); text-decoration: underline; text-decoration-color: #6b7a72; text-underline-offset: 5px; padding: 5px 0 } .picks button:hover, .picks .on { color: var(--ink); text-decoration-color: var(--brass) }
+#ownMsg { white-space: pre-line; line-height: 1.62; min-height: 6.5em }
+
+dl { margin: 3.4vh 0 2.8vh; display: grid; grid-template-columns: max-content 1fr; gap: 1.1em 1.6em; align-items: baseline } #limits dt { font: 400 1.42em/1.1 Head, serif; color: var(--ink) } #limits dd { text-wrap: pretty } #limits .acts { margin-top: 2.2vh }
+
+/* the log: pages held together by seals */
+.wide .row { width: 100% } .two { display: grid; grid-template-columns: max-content minmax(20em, 34em); gap: 1vh 5vw; align-items: end } .two p { margin: 0 !important; padding-bottom: .35em }
+.pages { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: calc(var(--u) * 1.6); margin: 5.6vh 0 5vh } .pages li { position: relative; --t: 0deg } .pages li:nth-child(odd) { --t: -.9deg } .pages li:nth-child(3n + 2) { --t: .8deg }
+.page { display: block; width: 100%; text-align: left; transform: rotate(var(--t)); padding: 1.5em 1.25em 1.3em; font-size: 1.06em; line-height: 1.32; transition: transform .16s } .page:hover { transform: rotate(var(--t)) translateY(-5px) } .page h3 { font: 400 1.6em/1 Head, serif; margin-bottom: .8em; display: flex; justify-content: space-between; align-items: baseline } .page h3 small { font: 500 .52em/1 Text, sans-serif; color: #5c675f }
+.page p { display: flex; justify-content: space-between; gap: .6em; font-weight: 600; padding: .52em 0; border-top: 1px solid rgba(23, 33, 28, .17); white-space: nowrap; position: relative } .page p i { font-style: normal; font-weight: 500; color: #5c675f } .page p i.model { color: #57469a } .page p i.api { color: #2c638c } .page p i.db { color: #1d7556 }
+.page code { display: block; margin-top: 2.6em; padding-right: 5.6em; font: 500 .84em/1.5 Mono, monospace; color: #4c5750; white-space: pre-line; min-height: 3em } .cut { color: var(--bad) !important }
+.page .gone s { text-decoration: none; background: linear-gradient(transparent 46%, #1c2350 46%, #1c2350 56%, transparent 56%) } .page .gone em { position: absolute; left: 34%; top: -.5em; font: 400 1.18em/1 Ink, cursive; color: #1c2350; transform: rotate(-5deg) }
+.wax { position: absolute; z-index: 2; right: calc(var(--u) * -3.1); bottom: calc(var(--u) * .9); width: calc(var(--u) * 7); aspect-ratio: 1; pointer-events: none; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .5)) } .wax img { position: absolute; inset: 0; width: 100%; height: 100% } .wax img + img { opacity: 0 } .bad .wax img { opacity: 0 } .bad .wax img + img { opacity: 1 } .bad .wax { animation: snap .34s } .pages li:last-child .wax { right: calc(var(--u) * -1.1) }
+@keyframes snap { 0% { transform: scale(1.16) rotate(-7deg) } 40% { transform: scale(.95) rotate(5deg) } 100% { transform: none } }
+.verdict { display: flex; align-items: center; gap: 14px 28px; flex-wrap: wrap; min-height: 56px } .verdict p { font-size: 1.16em; color: var(--ink) } .verdict .more { margin-left: auto }
+
+/* the install slip and the receipt */
+.papers { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--u) * 24); gap: 5vw; align-items: start; margin-top: 5vh } .tabs { display: flex; gap: 5px; padding-left: 14px } .tabs button { height: 48px; padding: 0 1.15em; font-weight: 600; color: var(--print); background: #a79f89; border-radius: 5px 5px 0 0; transition: background .15s, transform .15s; transform: translateY(5px) } .tabs button:hover { background: #c6bda5 } .tabs [aria-selected=true] { background: var(--paper) !important; transform: none }
+.code { position: relative; z-index: 1 } pre { font: 500 .97em/1.68 Mono, monospace; padding: 1.5em 1.6em 1.6em; overflow-x: auto; min-height: 15.6em; tab-size: 2 } pre u { text-decoration: none; color: #6d766c } pre b { color: #1d6b50; font-weight: 700 } pre s { text-decoration: none; color: #8a3a2c } .copy { position: absolute; right: 14px; top: 14px; height: 40px; padding: 0 1em; font-weight: 600; background: rgba(23, 33, 28, .1); border-radius: 4px; color: var(--print) } .copy:hover { background: rgba(23, 33, 28, .2) } .works { margin-top: 1.5em }
+.receipt { padding: 1.6em 1.5em 2.4em; font: 500 .95em/1.35 Mono, monospace; transform: rotate(1.3deg); margin-top: 8px; -webkit-mask: conic-gradient(from -45deg at bottom, transparent, #000 1deg 89deg, transparent 90deg) 50% / 14px 100%; mask: conic-gradient(from -45deg at bottom, transparent, #000 1deg 89deg, transparent 90deg) 50% / 14px 100% } .receipt h3 { font: 400 1.75em/1 Head, serif; text-align: center; padding-bottom: .55em; border-bottom: 2px dashed rgba(23, 33, 28, .35) }
+.receipt dl { grid-template-columns: 1fr max-content; gap: .55em 1.4em; margin: 1em 0 } .receipt dd { text-align: right; font-weight: 700; align-self: end } .total { display: flex; justify-content: space-between; align-items: baseline; border-top: 2px dashed rgba(23, 33, 28, .35); padding-top: .5em } .total b { font: 400 3em/1 Head, serif; color: var(--print) }
+.bars { display: block; height: 34px; margin-top: 1em; background: repeating-linear-gradient(90deg, #17211c 0 2px, transparent 2px 5px, #17211c 5px 6px, transparent 6px 8px, #17211c 8px 11px, transparent 11px 13px) }
+
+.end { position: relative; z-index: 1; height: 100vh; height: 100svh; min-height: 560px; margin-top: 60vh; padding: 11vh var(--pad) 0; text-align: center; pointer-events: none } .end a { pointer-events: auto } .end h2 { font-size: calc(var(--u) * 4.4) } .end .acts { justify-content: center; margin-top: 3.2vh }
+.flat #c { opacity: 1; background: url(still.webp) 70% 40% / cover } 
+footer { position: absolute; inset: auto var(--pad) 22px; display: flex; justify-content: space-between; gap: 10px 26px; flex-wrap: wrap; color: var(--dim); font-size: .94em } footer nav { display: flex; gap: 4px 24px; flex-wrap: wrap } footer a { text-decoration: none } footer a:hover { color: var(--ink) }
+
+/* a narrow window next to a wide one */
+@media (min-aspect-ratio: 95/100) and (max-aspect-ratio: 155/100) { .papers { grid-template-columns: 1fr minmax(250px, 30%) } }
+
+/* phones */
+@media (max-aspect-ratio: 95/100) {
+  :root { --u: min(1.95vw, 1.2vh) } body { font-size: clamp(16px, 2vw, 22px) } header { padding: 14px var(--pad) } header nav { display: none } .logo { flex: 1 } .get { height: 48px; padding: 0 17px }
+  h1 { font-size: min(9.6vw, 6.2vh) } h1 br { display: none } h2 { font-size: min(9.2vw, 5.6vh) } .trip h2 { white-space: normal; font-size: min(9.2vw, 5.6vh) }
+  .hero::before { background: linear-gradient(rgba(5, 10, 9, .97), rgba(5, 10, 9, .93) 26%, rgba(5, 10, 9, 0) 41%, rgba(5, 10, 9, 0) 60%, rgba(5, 10, 9, .86) 72%, #050a09) } .hero { min-height: 600px }
+  .say { top: 78px; width: auto; right: var(--pad) } .say p { margin-top: 10px; max-width: none; text-wrap: pretty; line-height: 1.42 } .call { width: auto; right: var(--pad); bottom: 14px } .call .msg { font-size: 1em; line-height: 1.66; min-height: 0; margin: 0 0 9px } .do { gap: 15px } .do p { font-size: .94em } .key { padding: 0 17px }
+  .pin { padding-top: 5vh } .pin::before { background: linear-gradient(rgba(5, 10, 9, .97), rgba(5, 10, 9, .88) 29%, rgba(5, 10, 9, 0) 41%) } .trip .col, .steps, .col { width: 100% } .steps { margin-top: 10px } .step p { line-height: 1.42 } .step .msg { line-height: 1.7; font-size: 1em }
+  .sec { display: block; min-height: 0; margin-top: 34vh; padding: 45vh var(--pad) 8vh } .sec::before, .right::before { inset: 38vh 0 0; transform: none; -webkit-mask: none; mask: none; background: linear-gradient(rgba(5, 10, 9, 0), rgba(5, 10, 9, .92) 9vh, #050a09 16vh, #050a09 calc(100% - 12vh), rgba(5, 10, 9, 0)) } .wide { padding-top: 12vh } .wide::before { inset: 0; background: linear-gradient(rgba(5, 10, 9, 0), rgba(5, 10, 9, .5) 14vh, rgba(5, 10, 9, .5) calc(100% - 14vh), rgba(5, 10, 9, 0)) }
+  .tags { gap: 10px; margin: 16px 0 } .tags span { min-width: 12em; font-size: 1.36em } #destMsg { min-height: 0; margin-bottom: 10px } #destSay { min-height: 6em } #ownMsg { min-height: 0; margin-bottom: 8px } textarea { font-size: 16px } .picks button { padding: 11px 0 }
+  #limits dl { grid-template-columns: 1fr; gap: .2em; margin: 18px 0 } #limits dd { margin-bottom: 1em } .two { grid-template-columns: 1fr; gap: 10px } .more { padding: 11px 0 }
+  .pages { display: flex; gap: 26px; margin: 22px calc(var(--pad) * -1) 14px; padding: 12px 34px 34px var(--pad); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none } .pages li { flex: 0 0 min(66vw, 300px); scroll-snap-align: center } .page { padding: 1.3em 1.2em } .wax, .pages li:last-child .wax { width: 88px; right: -34px; bottom: 14px } .verdict .more { margin-left: 0 }
+  .papers { grid-template-columns: minmax(0, 1fr); gap: 44px; margin-top: 24px } .tabs { padding-left: 6px; gap: 4px; overflow-x: auto; scrollbar-width: none } .tabs button { padding: 0 .74em; white-space: nowrap; font-size: clamp(12.5px, 3.7vw, 16px) } .big-only { display: none } pre { font-size: min(13.5px, 3.2vw); padding: 1.4em 1.1em 4.6em; min-height: 0 } .copy { top: auto; bottom: 12px; right: 12px; height: 44px } .receipt { width: min(100%, 340px); margin: 0 auto }
+  .end { margin-top: 26vh; padding-top: 9vh } .end h2 { font-size: min(9.4vw, 6vh) } footer { inset: auto var(--pad) 14px; font-size: .9em } footer a { padding: 8px 0 }
+}
