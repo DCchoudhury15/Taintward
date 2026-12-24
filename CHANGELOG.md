@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- The collector is built with Go 1.26.12, collector 0.167.0 and OPA 1.23.3.
+  The one in 0.4.1 has 20 known security problems in Go and in packages it
+  uses; this one has none. The gateway image gets Python 3.12.16 and filelock
+  4.7.0.
+- A new workflow (`.github/workflows/security.yml`) looks for known problems
+  in the Go, npm and Python packages every Monday.
+- The first email that was found made the process download a list of domains
+  from publicsuffix.org or its mirror on GitHub. It came from a check in
+  Presidio. No data was sent, but behind a firewall that drops packets, as in
+  many clusters, the call hung (over 50 seconds in a test). Detection now uses
+  the list that comes with the package and never calls out.
+- The TypeScript SDK sent IP and MAC addresses, UK NHS numbers, US ITINs, US
+  driver's licenses and Bitcoin addresses as they are, although it says it has
+  the same rules as the Python SDK. It now finds them. Only names and places
+  differ, and a test compares both SDKs on 295 cases.
+
+### Added
+
+- `TAINTWARD_NER_MODEL` picks the spaCy model for names in English text. With
+  `en_core_web_md`, 64% of the English names in one public data set are found
+  instead of 51%, and 72% instead of 68% in the other, at the same speed and
+  with about 230 MB more memory. The default stays `en_core_web_sm`.
+
+### Fixed
+
+- "use the public v2 API" and "Public S3 bucket" were redacted as a US
+  driver's license: one letter and one digit were enough when a word like
+  "license" was near, and "lic" is also in "public" and "click". A license now
+  needs five digits.
+- "Driver's License: 46185546" was missed. The rule for ids after an id word
+  knew "drivers license" but not "driver's license". The same in both SDKs.
+- The phone rule of the TypeScript SDK read every text in full. A 200 KB
+  server log took 2.8 s, now 32 ms, with the same result.
+- `collector/builder.yaml` had a folder of one computer in it. It now builds
+  from any checkout.
+
 ## 0.4.1
 
 ### Security

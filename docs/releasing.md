@@ -92,8 +92,12 @@ The TypeScript SDK (`packages/taintward-js`) has its own version, in its
 ```bash
 cd packages/taintward-js
 npm ci
-npm publish --access public --otp=CODE     # CODE from your authenticator app
+npm publish --access public
 ```
+
+npm then asks for your second factor. With a passkey or a security key it
+prints a link that opens in the browser; `--otp=CODE` only works with codes
+from an authenticator app.
 
 `npm publish` first runs the type check, the tests and the build
 (`prepublishOnly`) and stops if one fails. `npm pack` makes the same file
