@@ -90,10 +90,15 @@ The TypeScript SDK (`packages/taintward-js`) has its own version, in its
 `package.json`, and is published by hand:
 
 ```bash
+npm login
 cd packages/taintward-js
 npm ci
 npm publish --access public
 ```
+
+Log in right before you publish: an npm login ends after two hours. With an
+old login the upload fails with `E404 Not Found`, which does not mention the
+login.
 
 npm then asks for your second factor. With a passkey or a security key it
 prints a link that opens in the browser; `--otp=CODE` only works with codes
@@ -103,6 +108,9 @@ from an authenticator app.
 (`prepublishOnly`) and stops if one fails. `npm pack` makes the same file
 without uploading it. A version can be published only once: raise it with
 `npm version patch --no-git-tag-version` for the next release.
+
+npm checks the upload before it shows the new version. This often takes a few
+minutes. The version is out when `npm view taintward version` prints it.
 
 ## Pinned dependencies
 

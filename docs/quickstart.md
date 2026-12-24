@@ -182,7 +182,8 @@ the same collector, and you will see them in the same Jaeger.
 
 ### Install
 
-You need Python 3.11 or newer.
+You need Python 3.11 or newer. For an agent in TypeScript, see
+[TypeScript](integrations.md#typescript).
 
 ```bash
 python -m venv .venv && . .venv/bin/activate

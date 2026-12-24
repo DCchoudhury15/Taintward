@@ -77,7 +77,7 @@ sign-off ("Dr. Anna Roth", "Name: ...", "Dear Anna,") or under a name key
 npm install taintward
 ```
 
-If npm does not have it yet (404), build it from the repo:
+To use a change that is not released yet, build it from the repo:
 
 ```bash
 git clone https://github.com/DCchoudhury15/Taintward

@@ -80,6 +80,10 @@ clients. [The full table](docs/integrations.md#install).
 
 **TypeScript**
 
+```bash
+npm install taintward
+```
+
 ```ts
 import { wrapLanguageModel } from "ai";
 import { taintwardMiddleware } from "taintward/ai-sdk";

@@ -51,6 +51,8 @@ python -m spacy download en_core_web_sm
 
 Every name above is also on the top level package (`taintward.wrap_crewai_tools`).
 
+Your agent is written in TypeScript? See [TypeScript](#typescript).
+
 ## Setup
 
 ```python
@@ -585,6 +587,42 @@ Not covered: document ids (kept as given, so you can update and delete by
 them; do not use an email as an id), token id input (lists of numbers
 cannot be scanned and are sent as they are), and vector stores written
 without one of these adapters (use `tw.redact_for_rag`).
+
+## TypeScript
+
+There is also an npm package. It protects the model calls of the Vercel AI
+SDK, of the OpenAI and Anthropic clients and of Mastra agents:
+
+```bash
+npm install taintward
+```
+
+```ts
+import { openai } from "@ai-sdk/openai";
+import { generateText, wrapLanguageModel } from "ai";
+import { taintwardMiddleware } from "taintward/ai-sdk";
+
+const model = wrapLanguageModel({
+  model: openai("gpt-4.1"),
+  middleware: taintwardMiddleware(),
+});
+
+const { text } = await generateText({
+  model,
+  prompt: "Write a short note to alice.lee@example.com about invoice 4411.",
+});
+```
+
+The model sees `<EMAIL_1>`, and `text` has the real address again. Two things
+are different from Python:
+
+- It records no spans, so the collector, its policies and the reports do not
+  see these calls.
+- It has no language model for names. It finds a name after a title, a label
+  or a greeting, or under a name key, but not in the middle of a sentence.
+
+The other clients, all options and the limits are in the
+[README of the package](https://github.com/DCchoudhury15/Taintward/blob/main/packages/taintward-js/README.md).
 
 ## What the spans carry
 
