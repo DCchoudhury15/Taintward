@@ -7,7 +7,7 @@
 #
 # The base image is pinned by digest. To update it:
 #   skopeo inspect --raw docker://docker.io/library/python:3.12-slim | sha256sum
-FROM python:3.12-slim@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 LABEL org.opencontainers.image.title="taintward-gateway" \
       org.opencontainers.image.description="Taintward MCP gateway: redacts and blocks PII and secrets in MCP tool calls" \

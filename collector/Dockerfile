@@ -6,9 +6,9 @@
 #   skopeo inspect --raw docker://docker.io/library/golang:1.26 | sha256sum
 
 # Stage 1: build the collector binary with the OpenTelemetry builder (ocb).
-FROM golang:1.26@sha256:672c944cfd07599b5f1bb179869270cdc94c6254e41db4d431259693cb286b82 AS build
+FROM golang:1.26@sha256:32e4116251cf38ec753a68834050bf4c973d3fd6678ffc02a0d932d1bcd4b0f3 AS build
 
-RUN go install go.opentelemetry.io/collector/cmd/builder@v0.160.0
+RUN go install go.opentelemetry.io/collector/cmd/builder@v0.167.0
 
 WORKDIR /src/collector
 # Download the processor's Go modules first so they stay cached when only
@@ -17,11 +17,6 @@ COPY collector/processor/taintpolicy/go.mod collector/processor/taintpolicy/go.s
 RUN cd processor/taintpolicy && go mod download
 COPY collector/processor ./processor
 COPY collector/builder.yaml ./builder.yaml
-
-# builder.yaml points the replace at an absolute path on a dev machine.
-# Point it at the source copied into this image instead.
-RUN sed -i 's#=> .*/collector/processor/taintpolicy#=> /src/collector/processor/taintpolicy#' builder.yaml \
- && grep -q '=> /src/collector/processor/taintpolicy' builder.yaml
 
 ENV CGO_ENABLED=0
 # ocb already strips the binary (-s -w). The load_balancing exporter adds

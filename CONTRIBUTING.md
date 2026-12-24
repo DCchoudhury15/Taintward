@@ -34,6 +34,27 @@ default. For a longer run: `TAINTWARD_FUZZ_EXAMPLES=3000 python -m pytest tests/
   does not appear in the output.
 - Keep docs in plain, simple English.
 
+## Security updates
+
+The security workflow (`.github/workflows/security.yml`) looks for known
+problems in everything Taintward ships, every Monday. When it fails, it names
+the package and the version that fixes it:
+
+- **Go itself:** set the `toolchain` line in
+  `collector/processor/taintpolicy/go.mod` to the newest patch version, and
+  the digest of the `golang` image in `collector/Dockerfile`.
+- **A Go package:** run `go get <package>@<version>` and `go mod tidy` in
+  `collector/processor/taintpolicy`.
+- **A part of the collector:** change its version in `collector/builder.yaml`,
+  and the builder's version there, in `collector/Dockerfile` and in the
+  workflow.
+- **A Python package:** change its pin in `constraints.txt` and
+  `constraints-adapters.txt`, then run `sh deploy/requirements/update.sh`.
+- **An npm package:** run `npm audit fix` in `packages/taintward-js`.
+
+Then run the tests again and [release](https://dcchoudhury15.github.io/Taintward/releasing/)
+a patch version.
+
 ## Security issues
 
 Please do not open a public issue. See [SECURITY.md](https://github.com/DCchoudhury15/Taintward/blob/main/SECURITY.md).

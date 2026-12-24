@@ -5,37 +5,34 @@ dist:
   output_path: ./build
   description: Taintward collector, OTLP receiver + taint_policy (Rego) processor + OTLP, load balancing and file exporters.
 
-# Component versions aligned with the collector core the builder ships (v0.160.0).
-# Contrib components use the same release number (opentelemetry-collector-contrib v0.160.0).
+# Component versions aligned with the collector core the builder ships (v0.167.0).
+# Contrib components use the same release number (opentelemetry-collector-contrib v0.167.0).
 receivers:
-  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v0.160.0
+  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.0
 
 processors:
-  - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.160.0
+  - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.167.0
   # Drops data and refuses new data when the heap gets close to the limit,
   # instead of the pod being OOM killed.
-  - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.160.0
-  # Custom processor, local module, pulled in via the replace below.
+  - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.167.0
+  # Our own processor, from the folder next to this file. The path is read from
+  # where the builder runs, so run it in collector/:
+  #   go run go.opentelemetry.io/collector/cmd/builder@v0.167.0 --config builder.yaml
   - gomod: github.com/DCchoudhury15/taintward/collector/processor/taintpolicy v0.0.0
-    import: github.com/DCchoudhury15/taintward/collector/processor/taintpolicy
+    path: ./processor/taintpolicy
 
 exporters:
-  - gomod: go.opentelemetry.io/collector/exporter/otlpexporter v0.160.0
-  - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.160.0
-  - gomod: go.opentelemetry.io/collector/exporter/debugexporter v0.160.0
+  - gomod: go.opentelemetry.io/collector/exporter/otlpexporter v0.167.0
+  - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.167.0
+  - gomod: go.opentelemetry.io/collector/exporter/debugexporter v0.167.0
   # Two tier layout: routes every span of one trace to the same policy tier pod.
-  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/loadbalancingexporter v0.160.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/loadbalancingexporter v0.167.0
   # OTLP JSON lines on disk, for offline reports.
-  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/fileexporter v0.160.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/fileexporter v0.167.0
 
 extensions:
   # HTTP health endpoint (default :13133) for Kubernetes probes.
-  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckextension v0.160.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckextension v0.167.0
   # Producer auth on the OTLP receiver, and the token on exports to the
   # policy tier (config.secure.yaml, Helm collector.auth).
-  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/bearertokenauthextension v0.160.0
-
-# ocb needs an absolute path here. For a local build, change it to where your
-# checkout is. The Docker build (collector/Dockerfile) rewrites it by itself.
-replaces:
-  - github.com/DCchoudhury15/taintward/collector/processor/taintpolicy => /home/divyanshu/taintward/collector/processor/taintpolicy
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/bearertokenauthextension v0.167.0

@@ -1,0 +1,72 @@
+# Looks for known security problems in Go itself and in the Go, npm and Python
+# packages Taintward ships. It runs when they change, and every Monday, because
+# new problems are found in old versions all the time. When it fails, update
+# what it names (see "Security updates" in CONTRIBUTING.md) and release a patch
+# version.
+name: security
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - collector/builder.yaml
+      - collector/processor/taintpolicy/go.mod
+      - collector/processor/taintpolicy/go.sum
+      - packages/taintward-js/package-lock.json
+      - constraints*.txt
+      - deploy/requirements/*.txt
+      - scripts/audit_pins.py
+      - .github/workflows/security.yml
+  pull_request:
+    paths:
+      - collector/builder.yaml
+      - collector/processor/taintpolicy/go.mod
+      - collector/processor/taintpolicy/go.sum
+      - packages/taintward-js/package-lock.json
+      - constraints*.txt
+      - deploy/requirements/*.txt
+      - scripts/audit_pins.py
+      - .github/workflows/security.yml
+  schedule:
+    - cron: "51 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go, the processor and the whole collector
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: collector/processor/taintpolicy/go.mod
+          cache-dependency-path: collector/processor/taintpolicy/go.sum
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: collector/processor/taintpolicy
+      - run: go run go.opentelemetry.io/collector/cmd/builder@v0.167.0 --config builder.yaml
+        working-directory: collector
+        env:
+          CGO_ENABLED: "0"
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -mode binary collector/build/taintward-collector
+
+  npm:
+    name: npm packages of the TypeScript SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm audit --omit=dev
+        working-directory: packages/taintward-js
+
+  python:
+    name: Python pins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pip-audit==2.10.1
+      - run: python scripts/audit_pins.py

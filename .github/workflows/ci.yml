@@ -17,8 +17,8 @@ jobs:
   python-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -39,8 +39,8 @@ jobs:
     # real frameworks; their pins clash with constraints.txt.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -57,8 +57,8 @@ jobs:
     # The datasets (about 150 MB) are pinned to a dataset commit and cached.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -68,7 +68,7 @@ jobs:
       - run: python -m pip install -c constraints.txt -e ".[dev]" pyarrow==26.0.0
       - run: python -m spacy download en_core_web_sm
       - run: python -m spacy download xx_ent_wiki_sm
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/taintward-bench/external
           key: bench-external-${{ hashFiles('bench/external/download.py') }}
@@ -78,8 +78,8 @@ jobs:
   ruff:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m pip install -c constraints.txt ruff
@@ -92,8 +92,8 @@ jobs:
       run:
         working-directory: packages/taintward-js
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
@@ -109,8 +109,8 @@ jobs:
       run:
         working-directory: collector/processor/taintpolicy
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: collector/processor/taintpolicy/go.mod
           cache-dependency-path: collector/processor/taintpolicy/go.sum
@@ -133,14 +133,14 @@ jobs:
           - name: demo
             dockerfile: demo/Dockerfile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build -f "${{ matrix.dockerfile }}" -t "taintward-${{ matrix.name }}:ci" .
 
   helm-lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
         with:
           version: v3.20.2
       # The policy exists three times (the editable file, the copy the Go

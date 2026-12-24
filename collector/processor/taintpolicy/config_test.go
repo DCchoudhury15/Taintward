@@ -46,8 +46,8 @@ func TestConfig_MalformedRegoFailsAtConstruction(t *testing.T) {
 }
 
 // TestFactory_CreateTracesProcessorForwardsNextConsumer guards against the
-// pipeline-stall class of bug: processor.CreateTracesFunc in collector
-// v1.66.0 takes `next consumer.Traces` as its 4th arg, and it MUST be the
+// pipeline-stall class of bug: processor.CreateTracesFunc
+// takes `next consumer.Traces` as its 4th arg, and it MUST be the
 // consumer the built processor forwards spans to.
 func TestFactory_CreateTracesProcessorForwardsNextConsumer(t *testing.T) {
 	f := NewFactory()

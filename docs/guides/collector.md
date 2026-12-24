@@ -157,9 +157,15 @@ Sizing: [Scaling](../scaling.md).
 ## Build it yourself
 
 The binary is built with the OpenTelemetry Collector Builder from
-`collector/builder.yaml` (collector core and contrib v0.160.0). The Go code
-of the processor is in `collector/processor/taintpolicy/`; run its tests
-with:
+`collector/builder.yaml` (collector core and contrib v0.167.0). It ends up in
+`collector/build/taintward-collector`:
+
+```bash
+cd collector && CGO_ENABLED=0 go run go.opentelemetry.io/collector/cmd/builder@v0.167.0 --config builder.yaml
+```
+
+The Go code of the processor is in `collector/processor/taintpolicy/`; run its
+tests with:
 
 ```bash
 cd collector/processor/taintpolicy && go test ./...
