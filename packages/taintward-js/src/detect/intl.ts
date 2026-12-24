@@ -217,7 +217,7 @@ const ID_WORDS =
   // passports
   "passport|passeport|pasaporte|passaporto|paspoort|reisepass|passnummer|passnr|pass-nr" +
   // driving licences
-  `|driv${W}*[\\s'’-]*licen[cs]e|licen[cs]e\\s*(?:number|no|nr|#)|führerschein|fahrerlaubnis` +
+  `|driv${W}*(?:['’]s?)?[\\s-]*licen[cs]e|licen[cs]e\\s*(?:number|no|nr|#)|führerschein|fahrerlaubnis` +
   "|permis\\s+de\\s+conduire|licencia\\s+de\\s+conducir|carn[eé]t?\\s+de\\s+conducir" +
   "|patente\\s+di\\s+guida|numero\\s+di\\s+patente|rijbewijs|körkort" +
   // identity cards and generic national ids

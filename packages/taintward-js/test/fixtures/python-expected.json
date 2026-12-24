@@ -219,15 +219,15 @@
    "out_of_scope": []
   },
   "email-ip-domain": {
-   "spans": [],
-   "out_of_scope": [
+   "spans": [
     {
      "type": "IP_ADDRESS",
      "start": 5,
      "end": 13,
      "fingerprint": "f5047344"
     }
-   ]
+   ],
+   "out_of_scope": []
   },
   "email-public-suffix-only": {
    "spans": [],
@@ -752,15 +752,15 @@
    "out_of_scope": []
   },
   "clean-version": {
-   "spans": [],
-   "out_of_scope": [
+   "spans": [
     {
      "type": "IP_ADDRESS",
      "start": 8,
      "end": 15,
      "fingerprint": "6694f83c"
     }
-   ]
+   ],
+   "out_of_scope": []
   },
   "multi": {
    "spans": [
@@ -1355,15 +1355,15 @@
    "out_of_scope": []
   },
   "intl-id-driver": {
-   "spans": [],
-   "out_of_scope": [
+   "spans": [
     {
      "type": "US_DRIVER_LICENSE",
      "start": 24,
      "end": 32,
      "fingerprint": "70c88b14"
     }
-   ]
+   ],
+   "out_of_scope": []
   },
   "intl-id-key-passport": {
    "spans": [
@@ -2445,6 +2445,656 @@
   },
   "pairs-not-closed": {
    "spans": [],
+   "out_of_scope": []
+  },
+  "ip-v4": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 11,
+     "end": 22,
+     "fingerprint": "fec52565"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-prefix": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 6,
+     "end": 21,
+     "fingerprint": "9e6315b5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-prefix-33": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 6,
+     "end": 18,
+     "fingerprint": "ac1bad77"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-port": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 11,
+     "end": 21,
+     "fingerprint": "6d99cbd0"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-end": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 17,
+     "end": 27,
+     "fingerprint": "6d99cbd0"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-two": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 0,
+     "end": 8,
+     "fingerprint": "f5047344"
+    },
+    {
+     "type": "IP_ADDRESS",
+     "start": 12,
+     "end": 20,
+     "fingerprint": "cb5f37b4"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-leading-zero": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "ip-v4-too-big": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "ip-v4-five-parts": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 7,
+     "end": 14,
+     "fingerprint": "6694f83c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-in-word": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "ip-v4-url": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 11,
+     "end": 20,
+     "fingerprint": "64efcf3a"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-json": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 14,
+     "end": 25,
+     "fingerprint": "d861b7e9"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-keyed": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 0,
+     "end": 11,
+     "fingerprint": "d861b7e9"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-phone-word": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 19,
+     "end": 30,
+     "fingerprint": "fec52565"
+    },
+    {
+     "type": "PHONE_NUMBER",
+     "start": 40,
+     "end": 54,
+     "fingerprint": "e05bcc4a"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-unicode": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 6,
+     "end": 17,
+     "fingerprint": "fec52565"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v4-list": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 2,
+     "end": 13,
+     "fingerprint": "fec52565"
+    },
+    {
+     "type": "IP_ADDRESS",
+     "start": 17,
+     "end": 30,
+     "fingerprint": "bfeb4c61"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 5,
+     "end": 27,
+     "fingerprint": "527ac96c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6-full": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 5,
+     "end": 44,
+     "fingerprint": "50467266"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6-upper": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 5,
+     "end": 27,
+     "fingerprint": "1b4155f7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6-zone": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 4,
+     "end": 33,
+     "fingerprint": "f3d08586"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6-prefix": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 6,
+     "end": 19,
+     "fingerprint": "90c2cbc2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6-loopback": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 13,
+     "end": 16,
+     "fingerprint": "eff8e7ca"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6-unspecified": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "ip-v6-url": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 8,
+     "end": 19,
+     "fingerprint": "5afd19e8"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6-nine-groups": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "ip-v6-mapped": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "937cdee7"
+    },
+    {
+     "type": "IP_ADDRESS",
+     "start": 27,
+     "end": 45,
+     "fingerprint": "11557ec8"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6-embedded": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 0,
+     "end": 19,
+     "fingerprint": "2a9c4cbb"
+    },
+    {
+     "type": "IP_ADDRESS",
+     "start": 24,
+     "end": 46,
+     "fingerprint": "34cba171"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-v6-embedded-too-long": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 19,
+     "end": 29,
+     "fingerprint": "28eabe05"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-not-time-or-mac": {
+   "spans": [
+    {
+     "type": "MAC_ADDRESS",
+     "start": 21,
+     "end": 38,
+     "fingerprint": "64504fb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "ip-not-code": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "mac-colon": {
+   "spans": [
+    {
+     "type": "MAC_ADDRESS",
+     "start": 7,
+     "end": 24,
+     "fingerprint": "64504fb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "mac-hyphen": {
+   "spans": [
+    {
+     "type": "MAC_ADDRESS",
+     "start": 7,
+     "end": 24,
+     "fingerprint": "b0f3c7e0"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "mac-dots": {
+   "spans": [
+    {
+     "type": "MAC_ADDRESS",
+     "start": 7,
+     "end": 21,
+     "fingerprint": "9a4d3cb4"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "mac-mixed": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "mac-reserved": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "mac-longer": {
+   "spans": [
+    {
+     "type": "MAC_ADDRESS",
+     "start": 4,
+     "end": 21,
+     "fingerprint": "1639eb9d"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "mac-json": {
+   "spans": [
+    {
+     "type": "MAC_ADDRESS",
+     "start": 8,
+     "end": 25,
+     "fingerprint": "64504fb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "nhs-word": {
+   "spans": [
+    {
+     "type": "UK_NHS",
+     "start": 11,
+     "end": 23,
+     "fingerprint": "db7d1b86"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "nhs-plain": {
+   "spans": [
+    {
+     "type": "UK_NHS",
+     "start": 4,
+     "end": 14,
+     "fingerprint": "2b810ba1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "nhs-no-word": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "nhs-bad-check": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 11,
+     "end": 23,
+     "fingerprint": "9128db51"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "nhs-keyed": {
+   "spans": [
+    {
+     "type": "UK_NHS",
+     "start": 0,
+     "end": 10,
+     "fingerprint": "2b810ba1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "itin-dashed": {
+   "spans": [
+    {
+     "type": "US_ITIN",
+     "start": 5,
+     "end": 16,
+     "fingerprint": "650f05f9"
+    },
+    {
+     "type": "US_SSN",
+     "start": 5,
+     "end": 16,
+     "fingerprint": "650f05f9"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "itin-plain": {
+   "spans": [
+    {
+     "type": "US_ITIN",
+     "start": 9,
+     "end": 18,
+     "fingerprint": "e9440650"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "itin-keyed": {
+   "spans": [
+    {
+     "type": "US_ITIN",
+     "start": 0,
+     "end": 9,
+     "fingerprint": "e9440650"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "itin-bad-group": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 5,
+     "end": 16,
+     "fingerprint": "f6df66bd"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "license-word": {
+   "spans": [
+    {
+     "type": "US_DRIVER_LICENSE",
+     "start": 15,
+     "end": 24,
+     "fingerprint": "6fee0380"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "license-lic": {
+   "spans": [
+    {
+     "type": "US_DRIVER_LICENSE",
+     "start": 5,
+     "end": 14,
+     "fingerprint": "1c53dea9"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "license-permit": {
+   "spans": [
+    {
+     "type": "US_DRIVER_LICENSE",
+     "start": 15,
+     "end": 23,
+     "fingerprint": "e5285413"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "license-keyed": {
+   "spans": [
+    {
+     "type": "US_DRIVER_LICENSE",
+     "start": 0,
+     "end": 8,
+     "fingerprint": "70c88b14"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "license-camel-key": {
+   "spans": [
+    {
+     "type": "US_DRIVER_LICENSE",
+     "start": 0,
+     "end": 8,
+     "fingerprint": "70c88b14"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "license-not-public": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "license-not-click": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "license-not-policy": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "license-not-version": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "bitcoin-old": {
+   "spans": [
+    {
+     "type": "CRYPTO",
+     "start": 4,
+     "end": 38,
+     "fingerprint": "31a9d2e8"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "bitcoin-script": {
+   "spans": [
+    {
+     "type": "CRYPTO",
+     "start": 4,
+     "end": 38,
+     "fingerprint": "76c6b868"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "bitcoin-bech32": {
+   "spans": [
+    {
+     "type": "CRYPTO",
+     "start": 4,
+     "end": 46,
+     "fingerprint": "7273c851"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "bitcoin-bech32-upper": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "bitcoin-taproot": {
+   "spans": [
+    {
+     "type": "CRYPTO",
+     "start": 4,
+     "end": 66,
+     "fingerprint": "9aaf84c8"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "bitcoin-bad-check": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "bitcoin-hash": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "license-s-dashes": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 20,
+     "end": 32,
+     "fingerprint": "28e04245"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "license-s-digits": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 17,
+     "end": 25,
+     "fingerprint": "50b61d35"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "license-s-long": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 18,
+     "end": 35,
+     "fingerprint": "81124822"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "license-no-apostrophe": {
+   "spans": [
+    {
+     "type": "ID_NUMBER",
+     "start": 17,
+     "end": 25,
+     "fingerprint": "50b61d35"
+    }
+   ],
    "out_of_scope": []
   }
  }

@@ -1,6 +1,6 @@
 // Pattern recognizers, ported from the Python SDK detector
 // (taintward/sdk/detect.py, taintward/sdk/recognizers_extra.py and the
-// Presidio recognizers it uses for SSN, email, card, IBAN and phone).
+// Presidio recognizers it uses).
 //
 // The Python side compiles these with the `regex` module, where \w, \b and
 // IGNORECASE are Unicode aware. The same is done here with the `u` flag and
@@ -8,7 +8,9 @@
 
 import { Metadata } from "libphonenumber-js/core";
 import { findPhoneNumbersInText, type CountryCode, type PhoneNumber } from "libphonenumber-js/max";
-import { cardOk, emailDomainOk, ibanCheck, ssnInvalid } from "./checks.js";
+import {
+  bitcoinOk, cardOk, emailDomainOk, ibanCheck, ipOk, macOk, nhsOk, ssnInvalid,
+} from "./checks.js";
 
 /** Characters Python's `regex` module counts as \w. */
 export const W_IN = String.raw`\p{Alphabetic}\p{M}\p{Nd}\p{Pc}‌‍`;
@@ -27,6 +29,10 @@ export interface PatternRecognizer {
   entity: string;
   /** Context words that can raise a low score (substring of a nearby word). */
   context: readonly string[];
+  /** Only counts with a context word nearby, whatever the score. */
+  needsContext?: boolean;
+  /** The score of all its hits, when it is always the same. */
+  score?: number;
   find(text: string): RawHit[];
 }
 
@@ -152,6 +158,110 @@ const IBAN: PatternRecognizer = {
   },
 };
 
+// --- IP address --------------------------------------------------------------------
+// Presidio's patterns: IPv4, IPv6, and IPv4 written inside IPv6. Presidio
+// also has one for a lone "::", which scores 0.1 and never counts.
+const OCTET = "(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)";
+const DOTTED = `(?:${OCTET}\\.){3}${OCTET}`;
+const HEX = "[0-9A-F]{1,4}";
+const PREFIX6 = "(?:/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))?";
+const NOT_AFTER = `(?<![${W_IN}:])`;
+const IPV6_FORMS = [
+  `(?:${HEX}:){7}${HEX}`,
+  `(?:${HEX}:){1,7}:`,
+  `:(?::${HEX}){1,7}`,
+  `(?:${HEX}:){1,6}:${HEX}`,
+  `(?:${HEX}:){1,5}(?::${HEX}){1,2}`,
+  `(?:${HEX}:){1,4}(?::${HEX}){1,3}`,
+  `(?:${HEX}:){1,3}(?::${HEX}){1,4}`,
+  `(?:${HEX}:){1,2}(?::${HEX}){1,5}`,
+  `${HEX}:(?::${HEX}){1,6}`,
+  `:(?::${HEX}){1,6}`,
+].join("|");
+
+const IPV4 = regexRecognizer(
+  "IP_ADDRESS",
+  [{ re: new RegExp(`${B}${DOTTED}(?:/(?:[0-2]?[0-9]|3[0-2]))?${B}`, I), score: 0.6 }],
+  { invalidate: (m) => !ipOk(m) },
+);
+const IPV6 = regexRecognizer(
+  "IP_ADDRESS",
+  [
+    { re: new RegExp(`${NOT_AFTER}::(?:ffff(?::0{1,4})?:)?${DOTTED}${PREFIX6}${B}`, I), score: 0.6 },
+    {
+      re: new RegExp(
+        `${NOT_AFTER}(?:(?:${HEX}:){1,5}:(?:${HEX}:){0,4}|(?:${HEX}:){6})${DOTTED}${PREFIX6}${B}`,
+        I,
+      ),
+      score: 0.6,
+    },
+    {
+      re: new RegExp(`${NOT_AFTER}(?:${IPV6_FORMS})(?:%[0-9A-Z]+)?${PREFIX6}(?![${W_IN}:]|\\.[0-9])`, I),
+      score: 0.6,
+    },
+  ],
+  { invalidate: (m) => !ipOk(m) },
+);
+
+const IP: PatternRecognizer = {
+  entity: "IP_ADDRESS",
+  context: ["ip", "ipv4", "ipv6"],
+  find(text) {
+    return [
+      ...(/[0-9]\.[0-9]/.test(text) ? IPV4.find(text) : []),
+      ...(/:[0-9A-F]*:/i.test(text) ? IPV6.find(text) : []),
+    ];
+  },
+};
+
+// --- MAC address, UK NHS number, US ITIN, US driver's license, Bitcoin address -----
+const MAC = regexRecognizer(
+  "MAC_ADDRESS",
+  [
+    { re: new RegExp(`${B}[0-9A-F]{2}([:-])(?:[0-9A-F]{2}\\1){4}[0-9A-F]{2}${B}`, I), score: 0.6 },
+    { re: new RegExp(`${B}[0-9A-F]{4}\\.[0-9A-F]{4}\\.[0-9A-F]{4}${B}`, I), score: 0.6 },
+  ],
+  { invalidate: (m) => !macOk(m) },
+);
+
+// One random ten-digit number in eleven passes the check digit, so an NHS
+// number needs one of its context words.
+const NHS: PatternRecognizer = {
+  ...regexRecognizer(
+    "UK_NHS",
+    [{ re: new RegExp(`${B}[0-9]{3}[- ]?[0-9]{3}[- ]?[0-9]{4}${B}`, I), score: 0.5 }],
+    { context: ["national health service", "nhs", "health services authority", "health authority"], validate: nhsOk },
+  ),
+  needsContext: true,
+};
+
+const ITIN_GROUP = "(?:5[0-9]|6[0-5]|7[0-9]|8[0-8]|9[0-24-9])";
+const ITIN = regexRecognizer(
+  "US_ITIN",
+  [
+    { re: new RegExp(`${B}9[0-9]{2}${ITIN_GROUP}[0-9]{4}${B}`, I), score: 0.3 },
+    { re: new RegExp(`${B}9[0-9]{2}[- ]${ITIN_GROUP}[- ][0-9]{4}${B}`, I), score: 0.5 },
+  ],
+  { context: ["individual", "taxpayer", "itin", "tax", "payer", "taxid", "tin"] },
+);
+
+// The formats of all states together. They only count with a context word and
+// at least five digits, or "v2" in "the public v2 API" would be a license.
+const LICENSE_FORMS =
+  "[A-Z][0-9]{5,14}|[A-Z][0-9]{18}|[A-Z]{2}[0-9]{5,7}|[A-Z][0-9]{6}R|[A-Z]{2}[0-9]{6}[A-Z]" +
+  "|[0-9]{2}[A-Z]{3}[0-9]{5,6}|[0-9]{3}[A-Z]{2}[0-9]{4}|[0-9]{8}[A-Z]{2}|[0-9]{7,9}[A-Z]";
+const LICENSE = regexRecognizer(
+  "US_DRIVER_LICENSE",
+  [{ re: new RegExp(`${B}(?:${LICENSE_FORMS})${B}`, I), score: 0.3 }],
+  { context: ["driver", "license", "permit", "lic", "identification", "dls", "cdls", "lic#", "driving"] },
+);
+
+const BITCOIN = regexRecognizer(
+  "CRYPTO",
+  [{ re: /(?:bc1|[13])[a-zA-HJ-NP-Z0-9]{25,59}/giu, score: 0.5 }],
+  { context: ["wallet", "btc", "bitcoin", "crypto"], validate: bitcoinOk },
+);
+
 // --- Phone ------------------------------------------------------------------------
 // libphonenumber (the same metadata as Python's `phonenumbers`), VALID
 // leniency, the regions Presidio uses. Score 0.4: a phone number only counts
@@ -205,8 +315,10 @@ interface NumberingPlan {
   nationalPrefixForParsing(): string | undefined;
 }
 
+const PHONE_SCORE = 0.4;
 const PHONE: PatternRecognizer = {
   entity: "PHONE_NUMBER",
+  score: PHONE_SCORE,
   context: [
     "phone", "number", "telephone", "cell", "cellphone", "mobile", "call",
     "tel", "contact", "whatsapp", "fax", "sms", "reach", "dial", "landline", "hotline",
@@ -223,7 +335,7 @@ const PHONE: PatternRecognizer = {
       }
       for (const f of found) {
         if (!nationalPrefixPresentIfRequired(f.number, text.slice(f.startsAt, f.endsAt))) continue;
-        out.push({ entityType: "PHONE_NUMBER", start: f.startsAt, end: f.endsAt, score: 0.4 });
+        out.push({ entityType: "PHONE_NUMBER", start: f.startsAt, end: f.endsAt, score: PHONE_SCORE });
       }
     }
     return out;
@@ -283,7 +395,7 @@ const NANP_PHONE: PatternRecognizer = {
 };
 
 export const PATTERN_RECOGNIZERS: readonly PatternRecognizer[] = [
-  CARD, SSN, EMAIL, IBAN, PHONE, NANP_PHONE, ...secretRecognizers(),
+  CARD, SSN, EMAIL, IBAN, IP, MAC, NHS, ITIN, LICENSE, BITCOIN, PHONE, NANP_PHONE, ...secretRecognizers(),
 ];
 
 export const SECRET_TYPES: ReadonlySet<string> = new Set([

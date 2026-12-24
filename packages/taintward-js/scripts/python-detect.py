@@ -11,8 +11,8 @@ converted to UTF-16 units (what JavaScript string indexes use). Case texts are
 stored XOR 0x5A then hex (``text_x``; plain base64 is not enough, GitHub
 decodes it when scanning) and the output holds fingerprints, not
 values, so fake secrets in the fixtures do not trip secret scanners. Entity
-types the TypeScript SDK does not detect (names and places from NER, and a few
-Presidio-only types) are listed separately under "out_of_scope".
+types the TypeScript SDK does not detect (names and places from NER) are
+listed separately under "out_of_scope".
 """
 
 import json
@@ -21,7 +21,8 @@ import sys
 from taintward.sdk import detect
 
 JS_TYPES = {
-    "US_SSN", "EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "IBAN_CODE",
+    "US_SSN", "EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "IBAN_CODE", "IP_ADDRESS",
+    "MAC_ADDRESS", "UK_NHS", "US_ITIN", "US_DRIVER_LICENSE", "CRYPTO",
     "AWS_ACCESS_KEY", "GITHUB_TOKEN", "GENERIC_API_KEY", "JWT", "PRIVATE_KEY",
     "STREET_ADDRESS",
     # national ids and ids after an id word (recognizers_intl.py)

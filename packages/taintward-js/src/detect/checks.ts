@@ -1,5 +1,6 @@
 // Checksums and validity rules used by the recognizers.
 
+import { createHash } from "node:crypto";
 import { isValidPhoneNumber } from "libphonenumber-js/max";
 import { parse as parseDomain } from "tldts";
 import { IBAN_COUNTRY_FORMATS } from "./iban-formats.js";
@@ -104,4 +105,93 @@ export function phoneOk(candidate: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Four numbers from 0 to 255, written without leading zeros. */
+function ipv4Ok(addr: string): boolean {
+  const parts = addr.split(".");
+  return parts.length === 4 && parts.every((p) => /^(?:0|[1-9][0-9]{0,2})$/.test(p) && Number(p) <= 255);
+}
+
+/** Eight groups, or fewer with one "::". An IPv4 address may stand for the last two. */
+function ipv6Ok(addr: string): boolean {
+  const halves = addr.split("::");
+  if (halves.length > 2) return false;
+  let groups = 0;
+  for (const [i, half] of halves.entries()) {
+    const parts = half === "" ? [] : half.split(":");
+    for (const [j, p] of parts.entries()) {
+      if (/^[0-9a-f]{1,4}$/i.test(p)) groups += 1;
+      else if (i === halves.length - 1 && j === parts.length - 1 && ipv4Ok(p)) groups += 2;
+      else return false;
+    }
+  }
+  return halves.length === 2 ? groups <= 7 : groups === 8;
+}
+
+/**
+ * An IPv4 or IPv6 address, with an optional zone ("%eth0") and prefix
+ * ("/24"). Accepts what Python's `ipaddress.ip_interface` accepts.
+ */
+export function ipOk(match: string): boolean {
+  const [addr = "", prefix = "0"] = match.split("/");
+  if (!addr.includes(":")) return ipv4Ok(addr) && Number(prefix) <= 32;
+  return ipv6Ok(addr.replace(/%.*$/, "")) && Number(prefix) <= 128;
+}
+
+/** A MAC address, but not the two reserved ones (all zeros, broadcast). */
+export function macOk(match: string): boolean {
+  const hex = match.replace(/[:.-]/g, "");
+  return !/^(?:0{12}|f{12})$/i.test(hex);
+}
+
+/** The check digit of a UK NHS number (mod 11 over ten digits). */
+export function nhsOk(match: string): boolean {
+  const d = match.replace(/[^0-9]/g, "");
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) sum += Number(d[i]) * (10 - i);
+  return sum % 11 === 0;
+}
+
+const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+const BECH32_GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+
+/** Base58 text whose last 4 bytes are the double sha256 of the rest. */
+function base58Ok(addr: string): boolean {
+  let n = 0n;
+  for (const c of addr) {
+    const digit = BASE58.indexOf(c);
+    if (digit < 0) return false;
+    n = n * 58n + BigInt(digit);
+  }
+  const zeros = addr.length - addr.replace(/^1+/, "").length; // each leading "1" is a zero byte
+  const hex = n === 0n ? "" : n.toString(16);
+  const bytes = Buffer.concat([Buffer.alloc(zeros), Buffer.from(hex.length % 2 ? `0${hex}` : hex, "hex")]);
+  const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest();
+  return bytes.subarray(-4).equals(sha256(sha256(bytes.subarray(0, -4))).subarray(0, 4));
+}
+
+/** The checksum of a bech32 or bech32m address ("bc1..."). */
+function bech32Ok(addr: string): boolean {
+  const low = addr.toLowerCase();
+  if (low !== addr && addr.toUpperCase() !== addr) return false;
+  const pos = low.lastIndexOf("1");
+  if (pos < 1 || pos + 7 > low.length || low.length > 90) return false;
+  const hrp = [...low.slice(0, pos)].map((c) => c.charCodeAt(0));
+  const data = [...low.slice(pos + 1)].map((c) => BECH32.indexOf(c));
+  if (data.includes(-1)) return false;
+  let chk = 1;
+  for (const v of [...hrp.map((c) => c >> 5), 0, ...hrp.map((c) => c & 31), ...data]) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) if ((top >> i) & 1) chk ^= BECH32_GEN[i]!;
+  }
+  return chk === 1 || chk === 0x2bc830a3;
+}
+
+/** A Bitcoin address with a valid checksum. */
+export function bitcoinOk(match: string): boolean {
+  if (match.startsWith("1") || match.startsWith("3")) return base58Ok(match);
+  return match.startsWith("bc1") && bech32Ok(match);
 }

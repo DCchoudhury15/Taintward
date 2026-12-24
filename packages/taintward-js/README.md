@@ -42,7 +42,7 @@ model answers     : Hi, this is a note for <EMAIL_1> ...
 <table>
 <tr>
 <td align="center" width="33%"><h3>~3 ms</h3>per call<br/><sub>0.8 KB payload, p50</sub></td>
-<td align="center" width="33%"><h3>229 of 229</h3>test cases match<br/><sub>the Python detector</sub></td>
+<td align="center" width="33%"><h3>295 of 295</h3>test cases match<br/><sub>the Python detector</sub></td>
 <td align="center" width="33%"><h3>0</h3>runtime dependencies on <code>ai</code><br/><sub>types only</sub></td>
 </tr>
 </table>
@@ -59,16 +59,17 @@ model answers     : Hi, this is a note for <EMAIL_1> ...
 | **Clients** | `protectOpenAI` and `protectAnthropic` for the official JS clients, and Mastra agents through the middleware |
 | **Embeddings** | texts sent to an embedding model are masked (`taintwardEmbeddingMiddleware`, OpenAI `embeddings.create`) |
 
-It finds emails, phone numbers (also with a `+` country code, in a North
-American format such as `(212) 736-5000`, or after a phone word in seven
-languages), US SSNs, cards and IBANs (checksums
-checked), national ids with a check digit (Aadhaar, PAN, codice fiscale,
-DNI / NIE, French NIR, Swiss AHV, UK National Insurance), ids after an id
-word ("Passnummer", "passport"), US and European street addresses, AWS keys,
-GitHub tokens, JWTs, private keys, API keys and inline passwords, with the
-same rules as the Python SDK (checked against it on 229 cases). Names are
-found after a title, label, greeting or sign-off ("Dr. Anna Roth", "Name:
-...", "Dear Anna,") or under a name key (`first_name`).
+It finds emails, IP and MAC addresses, phone numbers (also with a `+`
+country code, in a North American format such as `(212) 736-5000`, or after a
+phone word in seven languages), US SSNs and ITINs, cards, IBANs and Bitcoin
+addresses (checksums checked), national ids with a check digit (Aadhaar, PAN,
+codice fiscale, DNI / NIE, French NIR, Swiss AHV, UK National Insurance and
+NHS), US driver's licenses, ids after an id word ("Passnummer", "passport"),
+US and European street addresses, AWS keys, GitHub tokens, JWTs, private keys,
+API keys and inline passwords, with the same rules as the Python SDK (checked
+against it on 295 cases). Names are found after a title, label, greeting or
+sign-off ("Dr. Anna Roth", "Name: ...", "Dear Anna,") or under a name key
+(`first_name`).
 
 ## Install
 

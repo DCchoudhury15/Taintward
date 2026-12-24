@@ -77,6 +77,7 @@ export function classify(entityType: string): Sensitivity {
 
 interface Hit extends RawHit {
   context: readonly string[];
+  needsContext?: boolean;
 }
 
 function contextHit(norm: string, key: string, start: number, ctx: readonly string[]): boolean {
@@ -88,6 +89,33 @@ function contextHit(norm: string, key: string, start: number, ctx: readonly stri
   }
   if (words.length === 0) return false;
   return ctx.some((c) => words.some((w) => w.includes(c)));
+}
+
+// How far past the last place where contextHit still sees a word its part of
+// the text runs on: to the end of a number, not through the middle of it.
+const PIECE_TAIL = 48;
+const PIECE_EXTEND = 64;
+
+/**
+ * The parts of a text where a hit that only counts next to a context word can
+ * be: all of it under a context key, else a stretch after each such word. The
+ * phone rule is slow (12 ms per KB), and a log or a table has thousands of
+ * numbers and no phone word. The same as _context_pieces in the Python SDK.
+ */
+function contextPieces(norm: string, key: string, ctx: readonly string[]): Array<[number, number]> {
+  const known = (w: string) => ctx.some((c) => w.toLowerCase().includes(c));
+  if (key && known(key)) return [[0, norm.length]];
+  const out: Array<[number, number]> = [];
+  for (const m of norm.matchAll(CONTEXT_WORD)) {
+    if (!known(m[0])) continue;
+    let end = Math.min(norm.length, m.index + m[0].length + CONTEXT_CHARS + PIECE_TAIL);
+    const stop = Math.min(norm.length, end + PIECE_EXTEND);
+    while (end < stop && !/[\p{L}\n]/u.test(norm[end]!)) end++;
+    const last = out[out.length - 1];
+    if (last && m.index <= last[1]) last[1] = Math.max(last[1], end);
+    else out.push([m.index, end]);
+  }
+  return out;
 }
 
 /**
@@ -124,8 +152,10 @@ function finish(text: string, n: Normalized, key: string, hits: Hit[], threshold
   const scored: RawHit[] = [];
   for (const h of hits) {
     let score = h.score;
-    if (score < threshold && h.context.length > 0 && contextHit(n.text, key, h.start, h.context)) {
-      score = Math.min(1.0, Math.max(score + CONTEXT_BOOST, CONTEXT_MIN));
+    if (h.context.length > 0 && (score < threshold || h.needsContext)) {
+      const near = contextHit(n.text, key, h.start, h.context);
+      if (h.needsContext && !near) continue;
+      if (score < threshold && near) score = Math.min(1.0, Math.max(score + CONTEXT_BOOST, CONTEXT_MIN));
     }
     if (score >= threshold && h.end > h.start) scored.push({ ...h, score });
   }
@@ -245,7 +275,14 @@ function detectValue(text: string, key: string, threshold: number): Detection[] 
     const n = normalizeForDetection(text);
     const hits: Hit[] = [];
     for (const rec of PATTERN_RECOGNIZERS) {
-      for (const h of rec.find(n.text)) hits.push({ ...h, context: rec.context });
+      const { context, needsContext, score } = rec;
+      const byContextOnly = score !== undefined && score < threshold;
+      const pieces = byContextOnly ? contextPieces(n.text, key, context) : [[0, n.text.length] as const];
+      for (const [from, to] of pieces) {
+        for (const h of rec.find(n.text.slice(from, to))) {
+          hits.push({ ...h, start: h.start + from, end: h.end + from, context, needsContext });
+        }
+      }
     }
     for (const fn of CONTEXT_RECOGNIZERS) {
       for (const h of fn(n.text, key)) hits.push({ ...h, context: [] });
