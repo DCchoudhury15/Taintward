@@ -1350,6 +1350,62 @@ an email in each row or message:
 | chat of 400 messages | 4.0 s | 0.3 s |
 | 480 KB of JSON text, sent again | 18.1 s | 2.0 s |
 
+## Round 13: the same rules in both SDKs, and a larger name model
+
+**Driver's licenses.** Presidio takes one letter and one digit for a US
+driver's license when a word like "license" is near, and that word also
+counts inside another one: "lic" is in "public" and "click". So "use the public
+v2 API" and "Public S3 bucket" held a license. It now takes five digits. At
+the same time "Driver's License: 46185546" was missed, because the id rule
+knew "drivers license" but not "driver's license". Same data, code of 0.4.1
+and of this round:
+
+* ai4privacy is the same in every number.
+* gretel: 10,284 hits, now 10,280; wrong license hits on text with no label
+  4, now 1. Of its 79 government ids three changed. All three are licenses
+  with dashes, of which only the first three or four characters were found
+  (`G889` of `G889-6656-430-4`). Two are now found whole, one not at all.
+
+**TypeScript.** The TypeScript SDK now also finds IP and MAC addresses, UK
+NHS numbers, US ITINs, US driver's licenses and Bitcoin addresses. Only names
+and places differ now. A test keeps it so: 295 cases, each compared with the
+Python SDK.
+
+Its phone rule read every text in full, at about 12 ms per KB, although a hit
+only counts next to a phone word. It now reads the text after such a word, as
+the Python SDK does. On 14,484 random texts with 51,264 phone numbers the
+result is the same.
+
+| 200 KB of | before | after |
+|---|---|---|
+| a server log | 2,764 ms | 32 ms |
+| a table of orders (CSV) | 1,019 ms | 19 ms |
+| JSON rows | 437 ms | 127 ms |
+| a contact list | 248 ms | 294 ms |
+
+**A larger model for English names.** `TAINTWARD_NER_MODEL` picks the spaCy
+model for English text. The default is still the small one. On the reported
+test rows, all languages together:
+
+| | `en_core_web_sm` (default) | `en_core_web_md` | `en_core_web_lg` |
+|---|---|---|---|
+| ai4privacy: names found | 0.595 | 0.660 | 0.656 |
+| ai4privacy: English names found | 0.512 | 0.643 | 0.674 |
+| ai4privacy: name hits that are right | 0.822 | 0.814 | 0.839 |
+| ai4privacy: texts with no PII that get a hit | 33 of 322 | 45 of 322 | 36 of 322 |
+| gretel: names found | 0.489 | 0.511 | 0.520 |
+| gretel: English names found | 0.684 | 0.723 | 0.736 |
+| gretel: name hits that are right | 0.416 | 0.433 | 0.439 |
+| gretel: texts with no PII that get a hit | 137 of 310 | 128 of 310 | 123 of 310 |
+| size on disk | 15 MB | 55 MB | 425 MB |
+| memory of the process | 547 MB | 774 MB | 1,144 MB |
+
+The time per text is about the same for all three. For other languages,
+spaCy's one-language models (`de_core_news_sm` and the ones for Spanish,
+French, Italian, Dutch and Swedish) were tried in place of
+`xx_ent_wiki_sm`, on the tuning rows. None had a better balance of names found
+and wrong hits, so the multilingual model stays.
+
 ## Regression guard
 
 * The CI job `detection-bench` (GitHub) downloads the two outside

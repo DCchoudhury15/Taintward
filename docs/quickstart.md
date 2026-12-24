@@ -198,6 +198,18 @@ optional. It handles names in German, French, Spanish, Italian, Dutch and
 Swedish. Without it, text in those languages goes to the English model, which
 misses more names there and mistakes more capitalized words for names.
 
+To find more English names, install the medium model and pick it with an
+environment variable:
+
+```bash
+python -m spacy download en_core_web_md
+export TAINTWARD_NER_MODEL=en_core_web_md
+```
+
+It needs about 230 MB more memory and takes about the same time. The
+[benchmark](benchmark.md#round-13-the-same-rules-in-both-sdks-and-a-larger-name-model)
+has the numbers.
+
 Set a key, so reversible tokens stay the same after a restart. Any 64 hex
 characters work. This one is for the quickstart only:
 

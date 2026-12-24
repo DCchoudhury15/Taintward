@@ -108,6 +108,12 @@ _ID_BEATS = frozenset({"ID_NUMBER", "PERSON", "LOCATION", "PHONE_NUMBER"})
 # passes: on outside data it fired mostly on phone numbers.
 _NEEDS_CONTEXT = frozenset({"UK_NHS"})
 
+# Presidio takes one letter and one digit for a US driver's license when one
+# of its context words is near, and those also count inside other words
+# ("lic" is in "public" and "click"). So "Public S3 bucket" and "use the public
+# v2 API" held a license. Real ones have at least this many digits.
+_LICENSE_MIN_DIGITS = 5
+
 # Types that are NOT counted as sensitive unless turned back on. On the
 # benchmark they made up most false alarms: DATE_TIME fired on plain integer
 # IDs, zip codes and timestamps, ORGANIZATION on UUIDs and words like "SSN",
@@ -267,13 +273,17 @@ _analyzer_lock = threading.Lock()
 _NER_MODEL = "en_core_web_sm"
 
 
+def _ner_model() -> str:
+    """The spaCy model for names in English text. TAINTWARD_NER_MODEL picks a
+    larger one, which finds more names and takes more memory."""
+    return os.environ.get("TAINTWARD_NER_MODEL", "").strip() or _NER_MODEL
+
+
 def _get_analyzer():
     """Build (once) and return the Presidio AnalyzerEngine with secrets added.
 
-    Pins the NLP engine to ``en_core_web_sm`` so Presidio does not auto-download
-    the 400MB ``en_core_web_lg`` model on first use. The small model is enough
-    for our regex + light-NER detection needs; callers wanting stronger NER
-    can swap the model here.
+    The NLP engine always gets a model name, so Presidio does not download the
+    400MB ``en_core_web_lg`` model on first use.
 
     The engine is still the source of the recognizers and of the spaCy model,
     but ``detect_text`` does not call ``analyze`` on it (see the module doc).
@@ -292,18 +302,19 @@ def _get_analyzer():
         from presidio_analyzer import AnalyzerEngine  # local import: heavy
         from presidio_analyzer.nlp_engine import NlpEngineProvider
 
-        if not spacy.util.is_package(_NER_MODEL):
+        model = _ner_model()
+        if not spacy.util.is_package(model):
             raise RuntimeError(
-                f"the spaCy model {_NER_MODEL} is not installed "
-                f"(install it with: python -m spacy download {_NER_MODEL})")
+                f"the spaCy model {model} is not installed "
+                f"(install it with: python -m spacy download {model})")
         config = {
             "nlp_engine_name": "spacy",
-            "models": [{"lang_code": "en", "model_name": _NER_MODEL}],
+            "models": [{"lang_code": "en", "model_name": model}],
         }
         try:
             engine = NlpEngineProvider(nlp_configuration=config).create_engine()
         except SystemExit as exc:  # a library must never end the caller's process
-            raise RuntimeError(f"loading the spaCy model {_NER_MODEL} ended with "
+            raise RuntimeError(f"loading the spaCy model {model} ended with "
                                f"SystemExit({exc.code})") from exc
         analyzer = AnalyzerEngine(nlp_engine=engine)
         for rec in _build_secret_recognizers() + build_extra_recognizers():
@@ -735,6 +746,17 @@ def _best_score(rec, has_context: bool) -> float:
     return best
 
 
+def _check_domains_offline(rec) -> None:
+    """Let Presidio's email rule check a domain against the list that comes
+    with tldextract. Its own ``tldextract.extract`` downloads the list from
+    publicsuffix.org on the first email. Detection must not call out, and
+    behind a firewall that drops packets the call hung there."""
+    import tldextract
+
+    extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
+    rec.validate_result = lambda text: extract(text).fqdn != ""
+
+
 class _Engine:
     """Runs Presidio's recognizers without ``AnalyzerEngine.analyze``."""
 
@@ -763,6 +785,8 @@ class _Engine:
             if not r.is_loaded:
                 r.load()
                 r.is_loaded = True
+            if type(r).__name__ == "EmailRecognizer":
+                _check_domains_offline(r)
             ctx = [w.lower() for w in (r.context or [])]
             for ent in r.supported_entities:
                 ctx += EXTRA_CONTEXT.get(ent, [])
@@ -1153,6 +1177,9 @@ def _finish(seg: _Segment, threshold: float) -> list[Detection]:
     scored = []
     for etype, a, b, score, ctx in seg.results:
         if etype in _NEEDS_CONTEXT and not (ctx and _context_hit(seg, a, ctx)):
+            continue
+        if (etype == "US_DRIVER_LICENSE"
+                and sum(c.isdigit() for c in seg.norm[a:b]) < _LICENSE_MIN_DIGITS):
             continue
         if score < threshold and ctx and _context_hit(seg, a, ctx):
             score = min(1.0, max(score + _CONTEXT_BOOST, _CONTEXT_MIN))

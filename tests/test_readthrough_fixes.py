@@ -410,3 +410,41 @@ def test_missing_spacy_model_falls_back_and_never_exits(monkeypatch):
         monkeypatch.undo()
         detect._reset_engine()
     assert detect.health()["mode"] == "full"
+
+
+def test_another_english_model_can_be_picked(monkeypatch):
+    """TAINTWARD_NER_MODEL is the model that is loaded, and the one the error
+    names when it is not installed."""
+    asked = []
+    monkeypatch.setattr("spacy.util.is_package", lambda name: asked.append(name) or False)
+    monkeypatch.setattr(detect, "_analyzer", None)
+    monkeypatch.setenv("TAINTWARD_NER_MODEL", "en_core_web_md")
+    detect._reset_engine()
+    try:
+        assert "python -m spacy download en_core_web_md" in detect.health()["error"]
+        assert "en_core_web_md" in asked and "en_core_web_sm" not in asked
+    finally:
+        monkeypatch.undo()
+        detect._reset_engine()
+    assert detect.health()["mode"] == "full"
+
+
+@pytest.mark.parametrize("mode", ["full", "regex_only"])
+def test_the_first_email_does_not_ask_the_internet(monkeypatch, mode):
+    """Presidio's email rule calls tldextract.extract, which downloads a list
+    of domains. Behind a firewall that drops packets the call hung."""
+    def download(*a, **k):
+        raise AssertionError("tldextract.extract downloads the list")
+
+    monkeypatch.setattr("tldextract.extract", download)
+    if mode == "regex_only":
+        monkeypatch.setattr("spacy.util.is_package", lambda name: False)
+    monkeypatch.setattr(detect, "_analyzer", None)
+    detect._reset_engine()
+    try:
+        found = detect.detect_text(f"mail {EMAIL}, not a mail: a@b.nosuchdomain")
+        assert detect.health()["mode"] == mode
+        assert [(d.entity_type, d.start) for d in found] == [("EMAIL_ADDRESS", 5)]
+    finally:
+        monkeypatch.undo()
+        detect._reset_engine()

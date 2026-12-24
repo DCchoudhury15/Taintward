@@ -120,6 +120,9 @@ def test_plain_aadhaar_needs_the_word():
     ("Personnummer: 850730-5178", "850730-5178"),
     ("Steuer-ID 72216165850 bitte", "72216165850"),
     ("Driver's license number D1234567", "D1234567"),
+    ("Driver's License: 46-185546-00", "46-185546-00"),
+    ("Driver’s licence 46185546", "46185546"),
+    ("drivers' license: D123-4567-8901-23", "D123-4567-8901-23"),
 ])
 def test_id_after_an_id_word(text, value):
     assert ("ID_NUMBER", value) in _hits(intl.keyed_id, text)
@@ -285,6 +288,32 @@ def test_uk_nhs_number_needs_its_context_word():
     detect.clear_cache()
     assert "UK_NHS" not in _types(detect.detect_text("call 943 476 5919 tomorrow"))
     assert "UK_NHS" in _types(detect.detect_text("NHS number 943 476 5919"))
+
+
+@needs_presidio
+@pytest.mark.parametrize("text", [
+    "use the public v2 API",          # "lic" is in "public" ...
+    "click B2 to open the cell",      # ... and in "click"
+    "Public S3 bucket",
+    "publication H264 video",
+    "MIT license v2",
+    "permit T800 to enter",
+])
+def test_a_letter_and_a_few_digits_are_not_a_drivers_license(text):
+    detect.clear_cache()
+    assert detect.detect_text(text) == []
+
+
+@needs_presidio
+@pytest.mark.parametrize("text,value", [
+    ("license plate K12345", "K12345"),
+    ("Lic# S99988801", "S99988801"),
+    ("driving permit 8812345A", "8812345A"),
+])
+def test_a_drivers_license_is_still_found(text, value):
+    detect.clear_cache()
+    assert [(d.entity_type, text[d.start:d.end]) for d in detect.detect_text(text)] == [
+        ("US_DRIVER_LICENSE", value)]
 
 
 @needs_presidio

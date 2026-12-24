@@ -249,7 +249,7 @@ _ID_WORDS = (
     # passports
     r"passport|passeport|pasaporte|passaporto|paspoort|reisepass|passnummer|passnr|pass-nr"
     # driving licences
-    r"|driv\w*[\s'’-]*licen[cs]e|licen[cs]e\s*(?:number|no|nr|#)|führerschein|fahrerlaubnis"
+    r"|driv\w*(?:['’]s?)?[\s-]*licen[cs]e|licen[cs]e\s*(?:number|no|nr|#)|führerschein|fahrerlaubnis"
     r"|permis\s+de\s+conduire|licencia\s+de\s+conducir|carn[eé]t?\s+de\s+conducir"
     r"|patente\s+di\s+guida|numero\s+di\s+patente|rijbewijs|körkort"
     # identity cards and generic national ids
