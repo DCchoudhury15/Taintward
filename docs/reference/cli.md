@@ -20,7 +20,7 @@ that is not on `PATH`.
 | `taintward-control` | `taintward.control.app` | control plane for many tenants |
 
 Options below are taken from each command's `--help` output for version
-0.4.1, with the defaults from the code.
+0.4.2, with the defaults from the code.
 
 ## taintward-gateway
 

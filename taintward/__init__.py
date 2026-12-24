@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import importlib
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 _EXPORTS = {
     "init": "taintward.sdk.integrations",
