@@ -36,8 +36,9 @@ export function cap(path, inset, y, w, d, up = 1) {
 export const slab = (w, d, r, t, b = .06, seg = 8) => { const p = rrect(w, d, r, seg); return { side: sweep(p, [[-b, 0], [0, b], [0, t - b], [-b, t]], [1, 0, 1]), face: cap(p, -b, t, w, d) }; };
 // Turn a profile [radius, y] around the y axis
 export function turn(P, round = [], seg = 40) { const path = []; for (let i = 0; i <= seg; i++) { const a = i / seg * TAU; path.push([0, 0, Math.cos(a), Math.sin(a)]); } return sweep(path, P, round); }
+const lay = new T.Matrix4();
 // Cut a flat shape out of a plate. The y of the drawing points to the back
-export function plate(shape, t, b = .05, seg = 2, curve = 10) { const g = new T.ExtrudeGeometry(shape, { depth: Math.max(.001, t - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: seg, curveSegments: curve }); g.translate(0, 0, b); g.rotateX(-Math.PI / 2); return g; }
+export function plate(shape, t, b = .05, seg = 2, curve = 10) { const g = new T.ExtrudeGeometry(shape, { depth: Math.max(.001, t - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: seg, curveSegments: curve }); return g.applyMatrix4(lay.makeRotationX(-Math.PI / 2).setPosition(0, b, 0)); }
 export function poly(p, holes = []) { const s = new T.Shape(p.map(q => new T.Vector2(q[0], q[1]))); for (const h of holes) s.holes.push(new T.Path(h.map(q => new T.Vector2(q[0], q[1])))); return s; }
 export const disc = (x, y, r, n = 28) => Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * TAU) * r, y + Math.sin(i / n * TAU) * r]);
 export const roundBox = (x, y, w, h, r, n = 6) => rrect(w, h, r, n).slice(0, -1).map(p => [x + p[0], y + p[1]]);

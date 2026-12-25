@@ -40,8 +40,9 @@ export async function buildCase(M, slots, rest) {
   await rest();
   // the velvet with its cut-outs, and a floor under each of them
   const iw = w - 2 * wall, id = d - 2 * wall, bed = poly(roundBox(0, 0, iw, id, r - wall, 8), slots.map(s => s.hole.map(p => { const a = s.turn * DEG; return [s.x + p[0] * Math.cos(a) - p[1] * Math.sin(a), -s.z + p[0] * Math.sin(a) + p[1] * Math.cos(a)]; })));
-  await rest();
+  await rest(0);   // the bed is the longest piece of work, so it gets a turn of its own
   const bedMesh = mesh(plate(bed, 3.4, .2, 3), M.velvet, tray); bedMesh.position.y = top - 3.4;
+  await rest(0);
   for (const s of slots) { const f = mesh(plate(poly(s.hole), .1, 0), M.pit, tray); f.position.set(s.x, top - s.deep - .1, s.z); f.rotation.y = s.turn * DEG; }
   await rest();
   // the lid, drawn closed, hinged at the back

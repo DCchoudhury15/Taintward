@@ -1,5 +1,5 @@
 // What the visitor can do on the page.
-import { openCase, PRIVATE, viewOf } from './scene.js';
+import { openCase, takeOver, PRIVATE, viewOf } from './scene.js';
 import { ask } from './ask.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t), Cap = s => s[0].toUpperCase() + s.slice(1);
@@ -13,7 +13,7 @@ const line = f => MESSAGE.map(p => WHAT[p] ? f(p) : esc(p)).join(''), sent = to 
 
 /* ---------- the scene; without WebGL the page still works as text ---------- */
 let scene = null;
-try { scene = await openCase($('#c')); } catch (e) { console.warn('no 3D here:', e.message); document.documentElement.classList.add('flat'); }
+try { scene = await (globalThis.scene || openCase($('#c'))); } catch (e) { console.warn('no 3D here:', e.message); document.documentElement.classList.add('flat'); }
 const S = scene || { ...Object.fromEntries(['show', 'turn', 'words', 'to', 'lift', 'hop', 'wake', 'rest', 'look', 'travel'].map(k => [k, () => {}])), things: Object.fromEntries(PRIVATE.map(n => [n, {}])), mood: {}, pick: () => null, box: () => ({ x: 0, y: 0, w: 0, h: 0 }), st: { W: innerWidth, H: innerHeight } }, { st, things, mood } = S;
 
 /* ---------- first screen: find the private things ---------- */
@@ -109,3 +109,4 @@ write(); send('model'); tab('py'); pages(); place(); size(); document.documentEl
 removeEventListener('click', early); early.on?.isConnected && early.on.click();   // a click that came before all this was ready
 if (scene) ['model', 'api', 'db'].forEach((k, i) => setTimeout(() => S.prepare(k), 1300 + i * 700));
 Object.assign(window, { __st: st, __scene: S, __press: press, __game: game, __here: () => here });
+takeOver();

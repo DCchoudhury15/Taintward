@@ -31,25 +31,32 @@ T.ShaderChunk.lights_fragment_begin = T.ShaderChunk.lights_fragment_begin.replac
 export const PACK = 'gl_FragColor.rgb /= 1. + max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));', OPEN = 'vec3 open_(vec3 c){ return c / max(.02, 1. - max(c.r, max(c.g, c.b))); }\n';
 T.ShaderChunk.dithering_fragment += `\n#ifndef PLAIN\n${PACK}\n#endif`;
 
+// Gives the page a moment, so that it can be read and scrolled while things are built. Only every few milliseconds, and without the 4 ms that setTimeout adds each time.
+const bell = new MessageChannel(), due = []; let since = 0; bell.port1.onmessage = () => { since = performance.now(); due.shift()(); };
+export const pause = (min = 5) => performance.now() - since < min ? undefined : new Promise(r => { due.push(r); bell.port2.postMessage(0); });
+const lights = [];
 // The light of a small scene for all others: what PMREMGenerator.fromScene does, but in steps, because all at once it holds up the page.
-export async function lightOf(R, e, blur) {
-  const p = new T.PMREMGenerator(R), rest = () => new Promise(r => setTimeout(r)); p._setSize(256); const t = p._allocateTargets(); t.depthBuffer = true;
-  await prepare(R, e, new T.PerspectiveCamera(), t); await quiet(R); p._sceneToCubeUV(e, .1, 100, t); await rest(); p._blur(t, 0, 0, blur); await rest(); p._applyPMREM(t); p._cleanup(t); p.dispose(); return t.texture;
+// The texture is given back at once, so that surfaces can be made with it. It has its light when its `done` is over.
+function lightOf(R, e, blur) {
+  const p = new T.PMREMGenerator(R); p._setSize(256); const t = p._allocateTargets(), small = new T.Mesh(p._lodPlanes[0], p._blurMaterial), eye = new T.PerspectiveCamera(); t.depthBuffer = true;
+  R.setRenderTarget(t); const blurred = R.compileAsync(small, eye); R.setRenderTarget(null);
+  const done = Promise.all([prepare(R, e, eye, t), blurred]).then(async () => { await quiet(R); p._sceneToCubeUV(e, .1, 100, t); await pause(); p._blur(t, 0, 0, blur); await pause(); p._applyPMREM(t); p._cleanup(t); });
+  lights.push({ done, free: () => p.dispose() }); return t.texture;
 }
 // The graphics chip gets the programs for all surfaces of a scene ready, one kind after the other, and the page is free in between.
 async function prepare(R, scene, cam, to, part = scene) {
-  const all = [], seen = new Set(), list = []; let t = performance.now();
+  const all = [], seen = new Set(), list = [];
   part.traverse(o => { if (!o.material) return; const k = [[o.material].flat().map(m => m.uuid), o.isInstancedMesh, !!o.instanceColor, o.receiveShadow, Object.keys(o.geometry.attributes)].join(); if (!seen.has(k)) { seen.add(k); list.push(o); } });
-  for (const o of list) { R.setRenderTarget(to); all.push(R.compileAsync(o, cam, scene)); R.setRenderTarget(null); if (performance.now() - t > 8) { await new Promise(r => setTimeout(r)); t = performance.now(); } }
+  for (const o of list) { R.setRenderTarget(to); all.push(R.compileAsync(o, cam, scene)); R.setRenderTarget(null); await pause(); }
   return Promise.all(all);
 }
 // Waits until the graphics chip has done all it was asked for so far. The page is free meanwhile; a direct question would make it stand still.
 async function quiet(R) {
   const g = R.getContext(); if (!g.fenceSync) return; const s = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0); g.flush();
-  for (let i = 0; i < 120 && !g.isContextLost() && g.getSyncParameter(s, g.SYNC_STATUS) !== g.SIGNALED; i++) await new Promise(r => setTimeout(r, 8)); g.deleteSync(s);
+  for (let i = 0; i < 120 && !g.isContextLost() && g.getSyncParameter(s, g.SYNC_STATUS) !== g.SIGNALED; i++) await new Promise(r => setTimeout(r, 4)); g.deleteSync(s);
 }
 // Light boxes around the scene: [width, height, x, y, z, colour, strength]
-export async function studio(R, bg, boxes, blur = .02) {
+export function studio(R, bg, boxes, blur = .02) {
   const e = new T.Scene(); e.background = new T.Color(bg);
   for (const [w, h, x, y, z, c, i] of boxes) { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(i), side: T.DoubleSide })); m.material.defines = { PLAIN: 1 }; m.position.set(x, y, z); m.lookAt(0, 0, 0); e.add(m); }
   return lightOf(R, e, blur);
@@ -78,6 +85,8 @@ export function tuner() {
 
 export function stage(canvas, o = {}) {
   const S = { fov: 26, near: 20, far: 260, bloom: .4, cut: 1.1, exposure: 1, dpr: 2, dots: 2.6e6, vignette: .3, grain: .012, samples: 4, ao: 1, aoSize: 2.6, ...o };
+  const tune = tuner(), dots = () => devicePixelRatio || 1, room = () => innerWidth * innerHeight, fine = () => tune.step > 1 ? Math.min(S.dpr, dots(), Math.sqrt(S.dots / room())) : Math.min(3, dots(), Math.sqrt(4e6 / room()));
+  canvas.width = Math.max(2, Math.ceil(innerWidth * fine() - .01)); canvas.height = Math.max(2, Math.ceil(innerHeight * fine() - .01));   // a canvas that has its size before it is drawn on is made only once
   const R = new T.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
   R.debug.checkShaderErrors = false; R.toneMapping = T.NoToneMapping; R.setClearColor(0, 1); R.shadowMap.enabled = true; R.shadowMap.type = T.BasicShadowMap; R.shadowMap.autoUpdate = false; R.shadowMap.needsUpdate = true;
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(S.fov, 1, S.near, S.far), half = { type: T.HalfFloatType, depthBuffer: false }, target = () => new T.WebGLRenderTarget(2, 2, half);
@@ -108,12 +117,12 @@ void main(){ vec3 c = open_(texture2D(tC, vUv).rgb); float z = zOf(vUv);
   const PASSES = [occ, occSoft, bright, gauss, last];
   const draw = (m, to) => { quad.material = m; R.setRenderTarget(to); R.render(flat, ortho); };
 // Two ways to draw: quickly while things move, and as sharp as the screen can show as soon as they stand still.
-  const tune = tuner(), dots = () => devicePixelRatio || 1, room = () => innerWidth * innerHeight; let rest = true, W = 1, H = 1;
-  const fine = () => tune.step > 1 ? Math.min(S.dpr, dots(), Math.sqrt(S.dots / room())) : Math.min(3, dots(), Math.sqrt(4e6 / room())), quick = () => Math.min(S.dpr, dots(), Math.sqrt(S.dots / room())) * tune.ratio;
+  let rest = true, W = 1, H = 1;
+  const quick = () => Math.min(S.dpr, dots(), Math.sqrt(S.dots / room())) * tune.ratio;
   const on = [];
   function size() {
     const same = W === innerWidth && H === innerHeight; W = innerWidth; H = innerHeight; const r = rest ? fine() : quick(), w = Math.max(2, Math.ceil(W * r - .01)), h = Math.max(2, Math.ceil(H * r - .01)), q = d => [Math.max(1, Math.round(w / d)), Math.max(1, Math.round(h / d))];
-    R.setPixelRatio(1); const n = !rest ? tune.samples : w * h > 2.2e6 || tune.step > 1 ? 2 : 4; if (main.samples !== n) { main.samples = n; main.dispose(); } if (canvas.width !== w || canvas.height !== h) { R.setSize(w, h, false); canvas.style.width = w / r + 'px'; canvas.style.height = h / r + 'px'; } main.setSize(w, h); ao.forEach(t => t.setSize(...q(2))); g1.forEach(t => t.setSize(...q(4))); g2.forEach(t => t.setSize(...q(12))); cam.aspect = w / h; on.forEach(f => f(W, H, same)); cam.updateProjectionMatrix();
+    const n = !rest ? tune.samples : w * h > 2.2e6 || tune.step > 1 ? 2 : 4; if (main.samples !== n) { main.samples = n; main.dispose(); } if (canvas.width !== w || canvas.height !== h) R.setSize(w, h, false); canvas.style.width = w / r + 'px'; canvas.style.height = h / r + 'px'; main.setSize(w, h); ao.forEach(t => t.setSize(...q(2))); g1.forEach(t => t.setSize(...q(4))); g2.forEach(t => t.setSize(...q(12))); cam.aspect = w / h; on.forEach(f => f(W, H, same)); cam.updateProjectionMatrix();
   }
   function render() {
     u.uBloom.value = S.bloom; u.uExp.value = S.exposure; u.uNear.value = cam.near; u.uFar.value = cam.far; u.uAo.value = S.ao; u.uAoR.value = S.aoSize; u.uT.value = (u.uT.value + 1.37) % 97; const e = cam.projectionMatrix.elements; u.uP.value.set(e[0], e[5], e[8], e[9]);
@@ -123,16 +132,16 @@ void main(){ vec3 c = open_(texture2D(tC, vUv).rgb); float z = zOf(vUv);
     u.tG.value = g1[0].texture; u.tH.value = g2[0].texture; draw(last, null);
   }
   // The graphics chip gets its programs ready in the background, and the page can be read and scrolled meanwhile.
-  async function warm() {
-    await quiet(R); size(); await new Promise(r => setTimeout(r)); const all = []; for (const m of PASSES) { quad.material = m; R.setRenderTarget(m === last ? null : main); all.push(R.compileAsync(flat, ortho)); R.setRenderTarget(null); } all.push(prepare(R, scene, cam, main)); await Promise.race([Promise.all(all), new Promise(r => setTimeout(r, 4000))]); await quiet(R);
-    for (const p of [...R.info.programs]) { p.getUniforms(); p.getAttributes(); await new Promise(r => setTimeout(r)); }   // asked here one by one, so that the first picture is quick
-    await quiet(R);
+  let warmed = null; const warm = () => warmed ||= ready();
+  async function ready() {
+    size(); await Promise.race([Promise.all(lights.map(l => l.done)), new Promise(r => setTimeout(r, 4000))]); const all = []; for (const m of PASSES) { quad.material = m; R.setRenderTarget(m === last ? null : main); all.push(R.compileAsync(flat, ortho)); R.setRenderTarget(null); } all.push(prepare(R, scene, cam, main)); await Promise.race([Promise.all(all), new Promise(r => setTimeout(r, 4000))]); lights.forEach(l => l.free()); await quiet(R);
+    for (const p of [...R.info.programs]) { p.getUniforms(); p.getAttributes(); await pause(); }   // asked here one by one, so that the first picture is quick
   }
   // step says what it needs: false = nothing has changed, .5 = only a slow shimmer, for which every second picture is enough
   // ready: what the first picture has to wait for
   function run(step, ready) {
     let prev = 0, drawn = 0, t = 0, busy = 0, idle = 0, shown = false, hurry = false; addEventListener('scroll', () => { hurry = true; }, { passive: true });
-    const f = n => {
+    const go = () => { if (innerWidth !== W || innerHeight !== H) size(); requestAnimationFrame(f); }, f = n => {
       requestAnimationFrame(f); const real = Math.min(.4, (n - prev) / 1000 || 0); prev = n; const dt = Math.min(.05, real); t += dt; const need = step(dt, t), fast = need !== false && need !== .5; let fresh = !shown;
       if (fast) { idle = 0; busy++; if (rest && shown && (hurry || busy > 14)) { rest = false; size(); } else if (!rest && busy > 2 && n > 4000 && tune.add(real)) size(); }
       else { busy = 0; hurry = false; if (!rest && ++idle > 20 && (need === false || !tune.step && dots() < 1.6)) { rest = fresh = true; size(); } }
@@ -142,8 +151,8 @@ void main(){ vec3 c = open_(texture2D(tC, vUv).rgb); float z = zOf(vUv);
     let later = 0, due = false; const settle = () => { clearTimeout(later); later = setTimeout(() => { due = false; size(); render(); }, 280); }, bar = matchMedia('(hover: none)');
     addEventListener('scroll', () => { if (due) settle(); }, { passive: true });
     addEventListener('resize', () => { if (bar.matches && innerWidth === W && Math.abs(innerHeight - H) < 160) { due = true; canvas.style.height = innerHeight + 'px'; settle(); } else { clearTimeout(later); due = false; size(); } });
-    Promise.all([warm(), ready]).then(() => requestAnimationFrame(f), () => requestAnimationFrame(f));
+    Promise.all([warm(), ready]).then(go, go);
   }
   const at = v => { const p = v.clone().project(cam); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H, p.z]; };
-  return { R, scene, cam, set: S, run, render, size, onSize: f => on.push(f), at, main, shadows: () => { R.shadowMap.needsUpdate = true; }, get W() { return W; }, get H() { return H; }, get ratio() { return tune.ratio; }, get rest() { return rest; }, tune };
+  return { R, scene, cam, set: S, run, render, size, warm, onSize: f => on.push(f), at, main, shadows: () => { R.shadowMap.needsUpdate = true; }, get W() { return W; }, get H() { return H; }, get ratio() { return tune.ratio; }, get rest() { return rest; }, tune };
 }
