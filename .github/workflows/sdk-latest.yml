@@ -33,3 +33,7 @@ jobs:
           tests/test_more_client_calls.py
           tests/test_llm_client_paths.py
           tests/test_stream_restore.py
+          tests/test_iterables.py
+          tests/test_thinking_history.py
+          tests/test_stored_conversations.py
+          tests/test_compaction.py

