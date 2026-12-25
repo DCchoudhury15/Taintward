@@ -22,9 +22,10 @@ import {
   type Detection,
   type Sensitivity,
 } from "./detect/index.js";
-import { bareNumbers, isNumber, jsonParts, looksLikeJson, place, quoted, realValues } from "./detect/jsondoc.js";
+import { around, readings, realValues, writeToken } from "./detect/escapes.js";
+import { bareNumbers, isNumber, jsonParts, looksLikeJson, place, quoted, type Part } from "./detect/jsondoc.js";
 import { DEST_INTERNAL, DEST_LLM } from "./destinations.js";
-import type { KnownSpan, PlaceholderMap } from "./placeholders.js";
+import type { KnownSpan, Placeholders } from "./placeholders.js";
 import { Tokenizer } from "./tokens.js";
 
 export type InternalMode = "mask" | "raw" | "token";
@@ -32,7 +33,7 @@ export type InternalMode = "mask" | "raw" | "token";
 export interface RedactOptions {
   /** For the llm destination: placeholders instead of masks. For every
    * destination: values the map knows are redacted even when not detected. */
-  placeholders?: PlaceholderMap | undefined;
+  placeholders?: Placeholders | undefined;
   /**
    * What an internal sink gets: "mask" (default), "token" (a reversible FF1
    * token, see `Tokenizer`) or "raw".
@@ -76,7 +77,8 @@ export function redactText(text: string, spans: readonly Span[], destination: st
       a.start - b.start ||
       b.end - b.start - (a.end - a.start) ||
       Number(a.sensitivity !== "secret") - Number(b.sensitivity !== "secret") ||
-      b.score - a.score,
+      b.score - a.score ||
+      (a.level ?? 0) - (b.level ?? 0),
   );
   // A span that starts inside the previous one is dropped when it also ends
   // inside it. When it reaches past its end, the two are redacted as one
@@ -85,34 +87,33 @@ export function redactText(text: string, spans: readonly Span[], destination: st
   for (const d of sorted) {
     const last = kept[kept.length - 1];
     if (last && d.start < last.end) {
-      if (d.end > last.end) {
-        const secret = d.sensitivity === "secret" && last.sensitivity !== "secret";
-        kept[kept.length - 1] = { ...(secret ? d : last), start: last.start, end: d.end };
-      }
+      if (d.end > last.end) kept[kept.length - 1] = joined(last, d);
       continue;
     }
     kept.push(d);
   }
-  const first = text.trimStart()[0];
-  const spansOut = text.includes("\\") && (first === "{" || first === "[") ? wholeEscapes(text, kept) : kept;
+  const spansOut = text.includes("\\") ? wholeEscapes(text, kept) : kept;
   const llm = opts.placeholders && destination === DEST_LLM ? opts.placeholders : null;
   const bare = bareNumbers(text, spansOut);
-  const real = llm ? realValues(text, spansOut) : null;
+  // The values themselves, where the text has them with escapes.
+  const real = llm || destination === DEST_INTERNAL ? realValues(text, spansOut) : null;
   // Replacements are worked out from the last span to the first (placeholders
   // are numbered in that order) and put together in one pass: replacing span
   // by span copied the whole text each time.
   const pieces: string[] = [];
   let next = text.length;
   for (const d of spansOut.reverse()) {
-    const original = text.slice(d.start, d.end);
     const id = `${d.start}:${d.end}`;
+    const decoded = real?.get(id);
+    const original = decoded?.text ?? text.slice(d.start, d.end);
     // A value that was not scanned (too large, or a recognizer threw on it)
     // is masked, never passed raw or turned into an FF1 token as a whole.
     let redacted = llm
-      ? llm.placeholderFor(real!.get(id) ?? original, d.entityType, d.sensitivity)
+      ? llm.placeholderFor(original, d.entityType, d.sensitivity)
       : isWholeValue(d.entityType)
         ? MASK_TOKEN.secret
         : redactValue(original, d.sensitivity, destination, opts);
+    if (!llm && decoded) redacted = redacted === original ? text.slice(d.start, d.end) : writeToken(text, decoded, redacted);
     const level = bare.get(id);
     if (level !== undefined && !isNumber(redacted)) redacted = quoted(redacted, level); // {"ssn": "[PII]"}
     pieces.push(text.slice(d.end, next), redacted);
@@ -122,55 +123,54 @@ export function redactText(text: string, spans: readonly Span[], destination: st
   return pieces.reverse().join("");
 }
 
+/** `last` and `d`, which starts inside it, as one span. */
+function joined(last: Span, d: Span): Span {
+  const secret = d.sensitivity === "secret" && last.sensitivity !== "secret";
+  const level = Math.max(last.level ?? 0, d.level ?? 0);
+  return { ...(secret ? d : last), start: last.start, end: Math.max(last.end, d.end), level };
+}
+
 /**
- * Widen spans of a JSON document so none cuts an escape ("\\n", "\\u00e9")
- * in two. A span ending inside one left a backslash in the value; one
- * starting inside one left "\\<SSN_1>", which is not valid JSON.
+ * Widen spans that would cut an escape of a string ("\\n", "\\u00e9") in
+ * two. A span ending inside one left a backslash in the value; one starting
+ * inside one left "\\<SSN_1>", which is not valid JSON.
  */
 function wholeEscapes(text: string, kept: Span[]): Span[] {
-  const esc: [number, number][] = [];
-  for (const m of text.matchAll(/\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\(?:u[0-9a-fA-F]{4}|[\s\S])/g)) esc.push([m.index!, m.index! + m[0].length]);
-  const inside = (pos: number) => {
-    let lo = 0;
-    let hi = esc.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      const [a, b] = esc[mid]!;
-      if (pos <= a) hi = mid - 1;
-      else if (pos >= b) lo = mid + 1;
-      else return esc[mid]!;
-    }
-    return undefined;
-  };
   const merged: Span[] = [];
   for (const d of kept) {
-    const s = inside(d.start)?.[0] ?? d.start;
-    const e = inside(d.end)?.[1] ?? d.end;
+    const [start, end] = around(text, d.start, d.end);
+    const wide = start === d.start && end === d.end ? d : { ...d, start, end };
     const last = merged[merged.length - 1];
-    if (last && s < last.end) {
-      const secret = d.sensitivity === "secret" && last.sensitivity !== "secret";
-      merged[merged.length - 1] = { ...(secret ? d : last), start: last.start, end: Math.max(last.end, e) };
-      continue;
-    }
-    merged.push({ ...d, start: s, end: e });
+    if (last && start < last.end) merged[merged.length - 1] = joined(last, wide);
+    else merged.push(wide);
   }
   return merged;
 }
 
 /**
- * Where `text` holds values the map already knows. In a JSON document a value
- * can be written with escapes (Python's json.dumps writes "José" as
- * "Jos\\u00e9"), so values with an escape are looked up decoded too.
+ * Where `text` holds values the map already knows. A value can be written with
+ * escapes (Python's json.dumps writes "José" as "Jos\\u00e9"), so the strings
+ * of a JSON document and the text around escapes (see detect/escapes.ts) are
+ * looked at decoded, too.
  */
-function knownSpans(text: string, map: PlaceholderMap): KnownSpan[] {
-  const spans = map.findKnown(text);
-  if (!text.includes("\\") || !looksLikeJson(text)) return spans;
-  for (const p of jsonParts(text, "") ?? []) {
-    if (p.pos === null) continue;
-    for (const s of map.findKnown(p.text)) {
-      const [start, end] = place(p, s.start, s.end);
-      spans.push({ ...s, start, end });
-    }
+function knownSpans(text: string, map: Placeholders): KnownSpan[] {
+  if (map.size === 0) return [];
+  let spans = map.findKnown(text);
+  const doc = looksLikeJson(text) ? jsonParts(text, "") : null;
+  if (text.includes("\\")) {
+    // "row\\tom" does not hold "tom"
+    spans = spans.filter((s) => {
+      const [start, end] = around(text, s.start, s.end);
+      return start === s.start && end === s.end;
+    });
+  }
+  for (const p of doc ?? [{ text, key: "", start: 0, pos: null } satisfies Part]) {
+    const at = (s: KnownSpan, a: number, b: number, level?: number) => {
+      const [start, end] = place(p, a, b);
+      spans.push({ ...s, start, end, level });
+    };
+    if (p.pos !== null) for (const s of map.findKnown(p.text)) at(s, s.start, s.end);
+    for (const r of readings(p.text)) for (const s of map.findKnown(r.text)) at(s, r.place(s.start), r.place(s.end), r.level);
   }
   return spans;
 }
@@ -194,14 +194,13 @@ function uniqueKey(used: Set<string>, k: string): string {
   return `${k}_${n}`;
 }
 
-function walk(value: unknown, destination: string, opts: RedactOptions, found: Map<string, Detection[]>, depth: number): unknown {
-  if (depth > 64) return value;
+function walk(value: unknown, destination: string, opts: RedactOptions, found: Map<string, Detection[]>): unknown {
   const leaf = (s: string) => redactWithFound(s, found.get(s) ?? detectText(s), destination, opts);
-  if (Array.isArray(value)) return value.map((v) => walk(v, destination, opts, found, depth + 1));
-  if (value instanceof Set) return new Set([...value].map((v) => walk(v, destination, opts, found, depth + 1)));
+  if (Array.isArray(value)) return value.map((v) => walk(v, destination, opts, found));
+  if (value instanceof Set) return new Set([...value].map((v) => walk(v, destination, opts, found)));
   if (value instanceof Map) {
     const out = new Map();
-    for (const [k, v] of value) out.set(typeof k === "string" ? leaf(k) : k, walk(v, destination, opts, found, depth + 1));
+    for (const [k, v] of value) out.set(typeof k === "string" ? leaf(k) : k, walk(v, destination, opts, found));
     return out;
   }
   if (isWalkableObject(value)) {
@@ -222,7 +221,7 @@ function walk(value: unknown, destination: string, opts: RedactOptions, found: M
         nk = uniqueKey(used, nk);
         used.add(nk);
       }
-      out[nk] = walk(v, destination, opts, found, depth + 1);
+      out[nk] = walk(v, destination, opts, found);
     });
     return out;
   }
@@ -241,12 +240,52 @@ function walk(value: unknown, destination: string, opts: RedactOptions, found: M
  * Structure and clean values are kept. JSON keys count as context, so
  * `{ ssn: "536228491" }` is caught, and a value flagged anywhere in the
  * payload is redacted everywhere in it. Object keys are redacted like values.
+ * A payload that contains itself, or is nested too deep to walk, throws a
+ * RangeError: it is never passed on unchecked.
  */
 export function redactPayload<T>(value: T, destination: string, opts: RedactOptions = {}): T {
-  // before any value gets a name
-  if (opts.placeholders && destination === DEST_LLM) opts.placeholders.reserve(value);
-  const found = detectPayload(value);
-  return walk(value, destination, opts, found, 0) as T;
+  return wholeWalk(() => {
+    // before any value gets a name
+    if (opts.placeholders && destination === DEST_LLM) opts.placeholders.reserve(value);
+    const found = detectPayload(value);
+    return walk(value, destination, opts, found) as T;
+  });
+}
+
+/** Call `fn`, which walks a payload to its end. @internal */
+export function wholeWalk<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (e) {
+    if (e instanceof RangeError) throw new RangeError("taintward: payload contains itself or is nested too deep to redact");
+    throw e;
+  }
+}
+
+/**
+ * Fields that the provider encrypted or signed. It refuses them when one
+ * character is different, and detection finds something in them by chance.
+ * @internal
+ */
+export const SEALED_KEYS = [
+  "encrypted_content", "encryptedContent", "encrypted_index", "encrypted_stdout", "thought_signature", "fingerprint",
+];
+// Items with such a field that are data in all else: results of tools that the
+// provider runs itself, and a program the model wrote. No tool argument is one.
+const SEALED_ITEMS = new Set<unknown>([
+  "web_search_result", "encrypted_code_execution_result", "advisor_redacted_result", "program",
+]);
+const isSealed = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && SEALED_ITEMS.has((v as { type?: unknown }).type);
+
+/** redactPayload, but for a field that the provider sealed (`SEALED_ITEMS`). @internal */
+export function redactItemData(value: unknown, destination: string, opts: RedactOptions = {}): unknown {
+  if (Array.isArray(value) && value.some(isSealed)) return value.map((v) => redactItemData(v, destination, opts));
+  if (!isSealed(value)) return redactPayload(value, destination, opts);
+  const sealed: Record<string, unknown> = {};
+  const rest: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) (SEALED_KEYS.includes(k) && typeof v === "string" ? sealed : rest)[k] = v;
+  return { ...redactPayload(rest, destination, opts), ...sealed };
 }
 
 /** Mask a payload (for span attributes): [PII] / [SECRET] everywhere. */

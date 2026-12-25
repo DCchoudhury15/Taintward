@@ -322,12 +322,39 @@ const LOCAL_PHONE = new RegExp(
 );
 const PHONE_WINDOW = 40;
 
-function phonePossible(number: string): boolean {
+function phonePossible(number: string, valid = false): boolean {
   try {
-    return parsePhoneNumberFromString(number)?.isPossible() ?? false;
+    const parsed = parsePhoneNumberFromString(number);
+    return (valid ? parsed?.isValid() : parsed?.isPossible()) ?? false;
   } catch {
     return false;
   }
+}
+
+/** A date right behind a number, as in a log line. */
+const THEN_DATE =
+  /[ .,/-](?:(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])|[0-9]{1,2}([./])[0-9]{1,2}\1(?:19|20)[0-9]{2})(?![0-9])/u;
+
+/**
+ * The phone number that was found at `start`. Digits of the next number can be
+ * in the match: "+1 415 555 0134 2025-12-01", "+91 98765 43210 12345".
+ * `most`: the digits that it can have. "": it is none.
+ */
+function onlyPhone(text: string, start: number, match: string, most: number): string {
+  const date = THEN_DATE.exec(text.slice(start, start + match.length + 12));
+  let found = match;
+  if (date && date.index < match.length && digitsOf(match.slice(0, date.index)).length >= 8) {
+    found = match.slice(0, date.index);
+  }
+  if (digitsOf(found).length <= most) return found;
+  if (!found.startsWith("+")) return "";
+  const ends = [...found.matchAll(/[0-9]\)?(?![0-9])/gu)].map((m) => found.slice(0, m.index! + m[0].length));
+  return (
+    ends.reverse().find((part) => {
+      const n = digitsOf(part).length;
+      return n >= 8 && n <= most && phonePossible(part, true);
+    }) ?? ""
+  );
 }
 
 /** +CC numbers (any country), and local numbers after a phone word or under
@@ -336,19 +363,20 @@ export function intlPhone(text: string, keyWords: string): RawHit[] {
   const out: RawHit[] = [];
   if (text.includes("+")) {
     for (const m of text.matchAll(INTL_PHONE)) {
-      const n = digitsOf(m[0]).length;
-      if ((n >= 9 && n <= 15) || (n === 8 && phonePossible(m[0]))) {
-        out.push({ entityType: "PHONE_NUMBER", start: m.index!, end: m.index! + m[0].length, score: 0.6 });
+      const number = onlyPhone(text, m.index!, m[0], 15);
+      const n = digitsOf(number).length;
+      if (n >= 9 || (n === 8 && phonePossible(number))) {
+        out.push({ entityType: "PHONE_NUMBER", start: m.index!, end: m.index! + number.length, score: 0.6 });
       }
     }
   }
   const keyHit = keyWords !== "" && searchBetween(PHONE_WORD, keyWords, 0, keyWords.length);
   if (keyHit || searchBetween(PHONE_WORD, text, 0, text.length)) {
     for (const m of text.matchAll(LOCAL_PHONE)) {
-      const n = digitsOf(m[0]).length;
-      if (n < 8 || n > 13 || STARTS_DATE.test(m[0].replace(/^\(+/, ""))) continue;
+      const number = onlyPhone(text, m.index!, m[0], 13);
+      if (digitsOf(number).length < 8 || STARTS_DATE.test(m[0].replace(/^\(+/, ""))) continue;
       if (keyHit || searchBetween(PHONE_WORD, text, m.index! - PHONE_WINDOW, m.index!)) {
-        out.push({ entityType: "PHONE_NUMBER", start: m.index!, end: m.index! + m[0].length, score: 0.6 });
+        out.push({ entityType: "PHONE_NUMBER", start: m.index!, end: m.index! + number.length, score: 0.6 });
       }
     }
   }
@@ -427,6 +455,8 @@ const INLINE_SECRET = new RegExp(
 );
 const XML_SECRET =
   /<((?:\w+:)?(?:password|passwd|secret|api_?key|access_?token|token))>([^<\s]{4,200})<\/\1>/giu;
+// "?user=x&access_token=": the key is a part of a URL, where "&" ends a value.
+const URL_KEY = /[?&][\p{L}\p{N}_.-]{0,64}$/u;
 // The same score as the generic "api_key=..." pattern, so when both fire on
 // the same key only the longer hit is kept.
 const INLINE_SCORE = 0.5;
@@ -445,9 +475,14 @@ export function inlineSecret(text: string): RawHit[] {
   if (!SECRET_WORD.test(text) && !text.includes("<")) return [];
   const out: RawHit[] = [];
   for (const m of text.matchAll(INLINE_SECRET)) {
-    const value = m[1]!.replace(/\.+$/u, "");
+    let value = m[1]!;
+    const start = m.index! + m[0].length - value.length;
+    const and = value.indexOf("&");
+    if (and >= 0 && text[start - 1] === "=" && URL_KEY.test(text.slice(Math.max(0, m.index! - 65), m.index!))) {
+      value = value.slice(0, and);
+    }
+    value = value.replace(/\.+$/u, "");
     if (!secretLike(value)) continue;
-    const start = m.index! + m[0].length - m[1]!.length;
     out.push({ entityType: "GENERIC_API_KEY", start, end: start + value.length, score: INLINE_SCORE });
   }
   if (text.includes("<")) {

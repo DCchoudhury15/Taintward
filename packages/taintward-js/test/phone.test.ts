@@ -33,6 +33,8 @@ describe("phone numbers", () => {
     ["order 212-736-5000 shipped", "212-736-5000"],
     ["dial 0151 23456789", "0151 23456789"],
     ["reach me on 030 1234567", "030 1234567"],
+    ["call 020 7946 0958 ext. 321", "020 7946 0958 ext. 321"],
+    ["call 020 7946 0958, 321 apples", "020 7946 0958"], // the next value, not an extension
   ])("finds %s", (text, want) => {
     expect(phones(text)).toEqual([want]);
   });

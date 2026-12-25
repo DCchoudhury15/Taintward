@@ -1,5 +1,5 @@
 // Person names in TypeScript: found only with a title, label, greeting,
-// sign-off or name key (the Python SDK uses spaCy NER instead).
+// "my name is", sign-off or name key (the Python SDK uses spaCy NER instead).
 
 import { describe, expect, it } from "vitest";
 import { detectText } from "../src/detect/index.js";
@@ -45,6 +45,16 @@ describe("person names", () => {
     ["Hola Lucía Fernández,\n", "Lucía Fernández"],
     ["See you then.\n\nBest regards,\nAnna Roth", "Anna Roth"],
     ["Mit freundlichen Grüßen\nKlaus Becker", "Klaus Becker"],
+    ["Hi, my name is Maria Garcia and I lost my card.", "Maria Garcia"],
+    ["My name's Jan. Can you help?", "Jan"],
+    ["The patient's name is Anna Roth, born in May.", "Anna Roth"],
+    ["Guten Tag, ich heiße Klaus Becker.", "Klaus Becker"],
+    ["Mein Name ist Weber", "Weber"],
+    ["Bonjour, je m'appelle Lucie Martin", "Lucie Martin"],
+    ["Hola, me llamo Lucía Fernández", "Lucía Fernández"],
+    ["Mi chiamo Marco Rossi e ho un problema", "Marco Rossi"],
+    ["Mijn naam is Jan de Vries", "Jan de Vries"],
+    ["Hej, jag heter Anna Lind", "Anna Lind"],
   ])("in text: %s", (text, want) => {
     expect(names(text)).toEqual([want]);
   });
@@ -58,6 +68,9 @@ describe("person names", () => {
     "Best regards,\nThe Support Team",
     "Anna Roth wrote the report.", // no title, label or greeting: missed on purpose
     "Thanks,\nsee you",
+    "My name is not on the list",
+    "The file name is Report", // not somebody's name
+    "I am Senior Engineer", // "I am" says too little
     "Name: Anna Roth 42", // not only name words up to the comma or line end
   ])("not a name: %s", (text) => {
     expect(names(text)).toEqual([]);

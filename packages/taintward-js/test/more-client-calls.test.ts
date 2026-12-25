@@ -19,6 +19,13 @@ const RESPONSE = {
   id: "r", object: "response", created_at: 1, model: "m", status: "completed",
   output: [{ id: "o", type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: "got <SSN_1>", annotations: [] }] }],
 };
+const COMPACTION = {
+  id: "cmp", object: "response.compaction", created_at: 1,
+  output: [
+    { id: "o", type: "message", role: "user", status: "completed", content: [{ type: "input_text", text: "my ssn is <SSN_1>" }] },
+    { id: "s", type: "compaction", encrypted_content: "gAAAA-1" },
+  ],
+};
 const MODERATION = { id: "mod", model: "m", results: [{ flagged: false, categories: {}, category_scores: {} }] };
 
 function chunks(texts: string[], finish = true): string {
@@ -42,6 +49,7 @@ function client(sent: Sent, stream = "") {
     if (path.endsWith("/moderations")) return Response.json(MODERATION);
     if (path.endsWith("/input_tokens")) return Response.json({ object: "response.input_tokens", input_tokens: 9 });
     if (path.endsWith("/responses")) return Response.json(RESPONSE);
+    if (path.endsWith("/compact")) return Response.json(COMPACTION);
     return Response.json({});
   };
   return protectOpenAI(new OpenAI({ apiKey: "test", baseURL: "http://fake.local/v1", fetch: fetch as any, maxRetries: 0 }), {
@@ -94,7 +102,7 @@ describe("more OpenAI calls", () => {
     expect(texts).toEqual([" got ", "<SS"]);
   });
 
-  it("moderations, decisions, compact and input token counts are redacted, with no placeholder line", async () => {
+  it("moderations, decisions and input token counts are redacted, with no placeholder line", async () => {
     const sent: Sent = [];
     const c: any = client(sent);
     const res = await c.moderations.create({ input: ASK });
@@ -103,8 +111,6 @@ describe("more OpenAI calls", () => {
       () => c.moderations.create({ input: ASK }),
       () => c.responses.inputTokens.count({ model: "m", input: ASK }),
       () => c.beta.responses.inputTokens.count({ model: "m", input: ASK }),
-      () => c.responses.compact({ model: "m", input: ASK }),
-      () => c.beta.responses.compact({ model: "m", input: ASK }),
       () => c.decisions.create({ model: "m", input: ASK, questions: [] }),
     ];
     for (const call of calls) {
@@ -117,12 +123,32 @@ describe("more OpenAI calls", () => {
     }
   });
 
+  // The answer has all messages of the user in it, and a summary that the
+  // model wrote: it is told to keep the placeholders there.
+  it.each([false, true])("a compaction is redacted and restored (beta: %s)", async (beta) => {
+    const sent: Sent = [];
+    const c: any = client(sent);
+    const { output } = await (beta ? c.beta : c).responses.compact({ model: "m", input: ASK, instructions: "Be short" });
+    const body = JSON.parse(last(sent).text);
+    expect(body.input).toBe("my ssn is <SSN_1>");
+    expect(body.instructions).toMatch(/^Be short\n\n.*placeholders: <SSN_1>\./);
+    expect(output[0].content[0].text).toBe(ASK);
+    expect(output[1].encrypted_content).toBe("gAAAA-1");
+  });
+
   it("the questions of decisions.create are redacted too", async () => {
     const sent: Sent = [];
     const questions = [{ type: "predicate", instructions: `Is the SSN ${SSN} on the list?` }];
     await Promise.resolve((client(sent) as any).decisions.create({ model: "m", input: "hello", questions })).catch(() => {});
     expect(last(sent).text).not.toContain(SSN);
     expect(JSON.parse(last(sent).text).questions[0].type).toBe("predicate");
+  });
+
+  it("new metadata of a stored answer is masked", async () => {
+    const sent: Sent = [];
+    await client(sent).chat.completions.update("c1", { metadata: { customer: ASK, plan: "pro" } });
+    expect(sent.map((s) => s.path)).toEqual(["/v1/chat/completions/c1"]);
+    expect(JSON.parse(last(sent).text)).toEqual({ metadata: { customer: "my ssn is [PII]", plan: "pro" } });
   });
 
   it("a copy made with withOptions() covers them too", async () => {

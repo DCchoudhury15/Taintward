@@ -8,31 +8,31 @@
 //
 // Patched on the client object (other clients are not touched):
 //
-// * OpenAI: chat.completions.create, responses.create (and so their parse()
-//   and stream() helpers, which call create), the same on beta.responses,
-//   the older completions.create (also streamed), embeddings.create, and
-//   moderations.create, decisions.create, responses.compact and
-//   responses.inputTokens.count (their answer is a label or a number, so
-//   only the request is redacted).
-// * Anthropic: messages.create (and so parse()), messages.stream() and
-//   messages.countTokens, and the same on client.beta.messages.
-// * client.withOptions(...): the client it returns is protected too.
+// * OpenAI: chat.completions.create and responses.create (and so parse(),
+//   stream() and runTools(), which call create), responses.compact, the older
+//   completions.create, embeddings.create, and the conversations that OpenAI
+//   keeps. An answer that is asked for later (responses.retrieve,
+//   conversations.items.list, ...) gets the real values, too.
+// * Anthropic: messages.create (and so parse(), stream(), message threads and
+//   the tool runner).
+// * The same on client.beta, and on the client that withOptions() returns.
+// * Token counts, moderations and decisions: their answer is a number or a
+//   label, so only the request is redacted.
+// * Batches: sent with one-way masks, not placeholders. Their answers come
+//   back in another call and could not be restored. The first one logs a
+//   warning.
 //
-// Besides the conversation, these request fields are redacted: prediction,
-// the variables of a stored prompt, metadata, and the end user identifiers
-// user and safety_identifier (an identifier that is an email address is
-// personal data too; an opaque id is left as it is). Anthropic batch
-// requests are sent with one-way masks, not placeholders: their answers
-// come back in another call and could not be restored. The first one logs
-// a warning. OpenAI batches are built from an uploaded file: not covered.
+// In a request, the conversation is redacted (see history.ts, and structure.ts
+// for what is text in it), and what stands next to it: metadata, and the ids of
+// the end user. (An id that is an e-mail address is personal data, too. An
+// opaque one is left as it is.) One line asks the model to copy the
+// placeholders.
 //
-// The request's content fields are redacted (messages, system, input,
-// instructions; protocol fields such as role, type, ids and tool names are
-// left alone), and one system line asks the model to copy the placeholders.
-// The answer is restored: message text, tool call arguments (JSON-escaped),
-// Anthropic tool_use input, and the text of a JSON answer (JSON-escaped). A
-// stream hands out restored copies of its chunks; a placeholder split across
-// two chunks is restored whole (the start is held back for a moment).
+// The answer is restored: its text, the arguments of tool calls
+// (JSON-escaped), and the text of a JSON answer (JSON-escaped). A stream hands
+// out restored copies of its events. The start of a placeholder that is split
+// over two of them is held back for a moment.
+//
 // Embedding input is masked ([PII]), not given placeholders: see
 // docs/integrations.md, "Embeddings and RAG ingestion".
 //
@@ -40,177 +40,73 @@
 // .withResponse() and .asResponse() keep working; .asResponse() gives the
 // raw HTTP response, which is not restored.
 
-import { PLACEHOLDER_SOURCE, PlaceholderMap, PlaceholderRestoreError, StreamRestorer, instructionFor, mergeReports, type RestoreReport } from "./placeholders.js";
-import { redactPayload, redactString } from "./redact.js";
+import { Pieces, reportOn, type ReportOptions } from "./answer.js";
+import {
+  History,
+  goesOnFrom,
+  hasSigned,
+  isClaude,
+  isSummary,
+  itemsOf,
+  keptAs,
+  mapFor,
+  redactTalk,
+  withNote,
+  type Format,
+} from "./history.js";
+import { answerStrings, type PlaceholderMap, type StreamMode, type StringKind } from "./placeholders.js";
+import { redactPayload, wholeWalk } from "./redact.js";
+import { asJson, isObject, redactField, redactStructure, restoreStructure } from "./structure.js";
 
-export interface ProtectClientOptions {
+export interface ProtectClientOptions extends ReportOptions {
   /** Send <PERSON_1> style placeholders (default). `false` sends [PII] / [SECRET] masks. */
   placeholders?: boolean;
   /** Add one system line asking the model to copy placeholders exactly (default true). */
   instruction?: boolean;
-  /** Throw PlaceholderRestoreError when the answer has placeholders that cannot be restored. */
-  strict?: boolean;
   /** Also restore placeholders inside link and image addresses (default false, gap G1). */
   restoreInUrls?: boolean;
-  /** Called after each answer with the placeholder forms that were repaired, lost, unknown or blocked. */
-  onReport?: (report: RestoreReport) => void;
 }
 
 const MARK = Symbol.for("taintward.protected");
-const MAP_OPTION = "__taintwardMap";
-const EXACT_G = new RegExp(PLACEHOLDER_SOURCE, "g");
 
-// Protocol keys. Their value is protocol data when it is a plain value
-// ("role": "user", "id": "call_1", "data": "<base64>"), never user content.
-const LEAF = new Set([
-  "role", "type", "id", "call_id", "tool_call_id", "tool_use_id", "name", "model", "signature",
-  "media_type", "data", "file_id", "status", "index", "finish_reason", "stop_reason", "mime_type",
-  "detail", "format",
-]);
-// Protocol keys whose whole value is kept, also when it is an object or an array.
-const OPAQUE = new Set(["cache_control", "image_url", "input_audio", "file_data", "response_format", "tool_choice"]);
-// Keys that hold free data when their value is an object: the arguments of an
-// earlier tool call and structured tool results. Inside them every key is the
-// application's own ("name", "id", "data" are fields of a customer record
-// there, not protocol), so nothing in them is skipped.
-const FREE = new Set([
-  "input", "args", "arguments", "response", "output", "result", "parsed", "content", "artifact",
-  "structured_content", "structuredContent",
-  // request fields that are the application's own data
-  "variables", "metadata",
-]);
-// Every key that is kept as it is (not redacted as data).
-const STRUCTURAL = new Set([...LEAF, ...OPAQUE, "source"]);
-// The values of "role" and "type" that mark a protocol part or message
-// (OpenAI chat and responses, Anthropic, LangChain, the AI SDK). In a list
-// under a free key, an object whose role or type is anything else is the
-// application's own record ({ role: "manager", name, id }), and all of it is
-// redacted. A part type missing here is therefore redacted in full too: only
-// values that look like personal data change in it. Same lists as the
-// Python SDK (taintward/sdk/integrations/_payload.py).
-const PART_ROLES = new Set([
-  "ai", "assistant", "chat", "developer", "function", "human", "model", "system", "tool", "user",
-]);
-const PART_TYPES = new Set([
-  "AIMessageChunk", "HumanMessageChunk", "ai", "apply_patch_call", "apply_patch_call_output", "audio",
-  "bash_code_execution_tool_result", "chat", "citation", "code_execution_tool_result",
-  "code_interpreter_call", "compaction", "computer_call", "computer_call_output", "container_upload",
-  "custom_tool_call", "custom_tool_call_output", "document", "file", "file_search_call", "function",
-  "function_call", "function_call_output", "human", "image", "image_generation_call", "image_url",
-  "input_audio", "input_file", "input_image", "input_text", "invalid_tool_call", "item_reference",
-  "local_shell_call", "local_shell_call_output", "mcp_approval_request", "mcp_approval_response", "mcp_call",
-  "mcp_list_tools", "mcp_tool_result", "mcp_tool_use", "message", "non_standard", "output_text", "reasoning",
-  "reasoning_text", "redacted-reasoning", "redacted_thinking", "refusal", "search_result", "server_tool_call",
-  "server_tool_result", "server_tool_use", "shell_call", "shell_call_output", "source", "summary_text",
-  "system", "text", "text-plain", "text_editor_code_execution_tool_result", "thinking", "tool",
-  "tool-approval-request", "tool-approval-response", "tool-call", "tool-result", "tool_call",
-  "tool_call_chunk", "tool_reference", "tool_result", "tool_search_tool_result", "tool_use",
-  "web_fetch_tool_result", "web_search_call", "web_search_tool_result",
-]);
-
-type Kind = "openai.chat" | "openai.responses" | "openai.completions" | "anthropic";
 type AnyFn = (...args: any[]) => any;
+type Json = Record<string, any>;
 
-function defaultReport(r: RestoreReport): void {
-  if (r.lost.length || r.unknown.length) {
-    console.warn(
-      `taintward: model answer has placeholders that could not be restored (lost: ${r.lost.slice(0, 5).join(", ")}; unknown: ${r.unknown.slice(0, 5).join(", ")})`,
-    );
-  }
-  if (r.blocked.length) {
-    console.warn(`taintward: placeholders inside link addresses were not restored: ${r.blocked.slice(0, 5).join(", ")}`);
-  }
-}
+// --- requests --------------------------------------------------------------------
 
-function isObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === "object" && !Array.isArray(v);
-}
-
-/** An Anthropic image or document `source`: url, file_id and base64 data are kept, text is content. */
-function redactSource(value: unknown, map: PlaceholderMap | undefined, depth: number): unknown {
-  if (!isObject(value)) return redactStructure(value, map, "source", depth);
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
-    out[k] =
-      k === "data" && value.type === "text"
-        ? redactPayload(v, "llm", { placeholders: map })
-        : k === "content"
-          ? redactStructure(v, map, k, depth + 1)
-          : v;
-  }
-  return out;
-}
-
-/** The value of one key of a protocol object. */
-function redactItem(k: string, v: unknown, map: PlaceholderMap | undefined, depth: number): unknown {
-  if (OPAQUE.has(k)) return v;
-  if (k === "source") return redactSource(v, map, depth + 1);
-  const container = v !== null && typeof v === "object";
-  // A protocol value is a string or a number. An object or an array under
-  // one of these names is the application's data.
-  if (LEAF.has(k)) return container ? redactPayload(v, "llm", { placeholders: map }) : v;
-  if (FREE.has(k) && isObject(v)) return redactPayload(v, "llm", { placeholders: map });
-  if (FREE.has(k) && Array.isArray(v)) {
-    // A list here is either protocol parts ([{ type: "text", ... }],
-    // [{ role: "user", ... }]) or the application's own records (a tool
-    // result given as a list of rows). A record has neither marker, and in
-    // it "name" and "id" are data.
-    return v.map((x) => (isRecord(x) ? redactPayload(x, "llm", { placeholders: map }) : redactStructure(x, map, k, depth + 1)));
-  }
-  return redactStructure(v, map, k, depth + 1);
-}
-
-/** An object that is not a protocol part: its `type` is not a part type and its `role` is not a message role. */
-function isRecord(x: unknown): boolean {
-  if (!isObject(x)) return false;
-  return !((typeof x.type === "string" && PART_TYPES.has(x.type)) || (typeof x.role === "string" && PART_ROLES.has(x.role)));
-}
-
-/**
- * Redact content, leave protocol fields alone. Protocol fields are skipped
- * only where the protocol puts them: a plain value under a protocol key and
- * the few whole values in OPAQUE. The arguments of an earlier tool call and
- * structured tool results are redacted in full.
- */
-function redactStructure(value: unknown, map: PlaceholderMap | undefined, key = "", depth = 0): unknown {
-  if (depth > 64) return value;
-  if (depth === 0) map?.reserve(value); // before any value gets a name
-  if (typeof value === "string") return redactString(value, "llm", { placeholders: map, key });
-  if (Array.isArray(value)) return value.map((v) => redactStructure(v, map, key, depth + 1));
-  if (isObject(value)) {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      out[STRUCTURAL.has(k) ? k : redactString(k, "llm", { placeholders: map })] = redactItem(k, v, map, depth);
-    }
-    return out;
-  }
-  return value;
-}
-
-function placeholdersIn(value: unknown): string[] {
-  const seen = new Set<string>();
-  for (const m of JSON.stringify(value).matchAll(EXACT_G)) seen.add(`<${m[1]!.toUpperCase()}_${parseInt(m[2]!, 10)}>`);
-  return [...seen];
-}
-
-// Everything in a request that can hold the user's data. The identifiers at
-// the end go to the provider too.
-const FIELDS: Record<Kind, readonly string[]> = {
-  "openai.chat": ["messages", "prediction", "metadata", "user", "safety_identifier"],
-  "openai.responses": ["input", "instructions", "prompt", "metadata", "user", "safety_identifier"],
-  "openai.completions": ["prompt", "suffix", "user"],
-  anthropic: ["messages", "system", "metadata"],
+// These can say who the user is, and go to the provider too.
+const BESIDE = ["metadata", "user", "safety_identifier", "prompt_cache_key"];
+// Everything in a request that can hold the user's data, per format. The rest
+// (model, temperature, tool definitions, ...) is passed through unchanged.
+const FIELDS: Record<Format, readonly string[]> = {
+  "openai.chat": ["messages", "prediction", ...BESIDE],
+  "openai.responses": ["instructions", "input", "prompt", ...BESIDE],
+  "openai.completions": ["prompt", "suffix", ...BESIDE],
+  "openai.conversations": ["items", ...BESIDE],
+  anthropic: ["system", "messages", "compaction", "context_management", ...BESIDE],
 };
-// Calls whose answer holds none of the sent text: the request is redacted,
-// the answer is returned as it is.
-const MODERATION_FIELDS = ["input"] as const;
-const DECISION_FIELDS = ["input", "questions", "safety_identifier"] as const;
-// Fields that are the application's own data as a whole: no key in them is
-// a protocol key ({ name, id } is a customer record).
-const DATA_FIELDS = new Set(["metadata"]);
+// The conversation is in these.
+const SYSTEM = ["system", "instructions"];
+const MESSAGES = ["messages", "input", "items"];
 
-function withLine(kind: Kind, body: Record<string, any>, line: string): Record<string, any> {
-  if (kind === "openai.chat") {
+const INPUT_FIELDS = ["input", ...BESIDE]; // embeddings, moderations
+const DECISION_FIELDS = ["input", "questions", ...BESIDE];
+
+/** These fields of a request, as the plain data that is sent. */
+const pick = (values: Json, names: readonly string[]): Json =>
+  Object.fromEntries(Object.entries(values).filter(([k, v]) => names.includes(k) && v !== undefined));
+
+/** A request with one-way masks in these fields. */
+function masked(body: Json, fields: readonly string[]): Json {
+  return wholeWalk(() => {
+    const sent = Object.entries(pick(body, fields)).map(([k, v]) => [k, redactField(k, v, undefined)]);
+    return { ...body, ...Object.fromEntries(sent) };
+  });
+}
+
+/** `line` at the end of the system prompt. */
+function withLine(format: Format, body: Json, line: string): Json {
+  if (format === "openai.chat") {
     const msgs = [...(body.messages ?? [])];
     const first = msgs[0];
     if (isObject(first) && (first.role === "system" || first.role === "developer") && typeof first.content === "string") {
@@ -220,421 +116,579 @@ function withLine(kind: Kind, body: Record<string, any>, line: string): Record<s
     }
     return { ...body, messages: msgs };
   }
-  if (kind === "openai.responses") {
+  if (format === "openai.responses") {
     return { ...body, instructions: body.instructions ? `${body.instructions}\n\n${line}` : line };
   }
-  // A completion continues the prompt as it is: no line is added.
-  if (kind === "openai.completions") return body;
-  const prev = body.system;
-  const system =
-    typeof prev === "string" && prev ? `${prev}\n\n${line}` : Array.isArray(prev) ? [...prev, { type: "text", text: line }] : line;
-  return { ...body, system };
+  if (format === "anthropic") {
+    const prev = body.system;
+    const system =
+      typeof prev === "string" && prev ? `${prev}\n\n${line}` : Array.isArray(prev) ? [...prev, { type: "text", text: line }] : line;
+    return { ...body, system };
+  }
+  return body; // no model reads it: a completion continues the prompt as it is
 }
+
+const isJson = (format: any): boolean =>
+  isObject(format) && (format.type === "json_schema" || format.type === "json_object");
 
 /** Does the request ask for a JSON answer? Its text is then restored JSON-escaped. */
-function jsonAnswer(kind: Kind, body: Record<string, any>): boolean {
-  const isJson = (f: any) => isObject(f) && (f.type === "json_schema" || f.type === "json_object");
-  if (kind === "openai.chat") return isJson(body.response_format);
-  if (kind === "openai.responses") return isJson(body.text?.format);
-  if (kind === "openai.completions") return false;
-  return isJson(body.output_config?.format) || body.output_format !== undefined;
+function jsonAnswer(format: Format, body: Json): boolean {
+  if (format === "openai.chat") return isJson(body.response_format);
+  if (format === "openai.responses") return isJson(body.text?.format);
+  return format === "anthropic" && (isJson(body.output_config?.format) || body.output_format != null);
 }
 
-interface Call {
-  kind: Kind;
-  map: PlaceholderMap | undefined;
-  json: boolean;
-  options: ProtectClientOptions;
-}
+/** One request to a model, and what its answer needs. */
+class Call {
+  readonly history: History;
+  readonly json: boolean;
+  private readonly request: Json;
 
-function redactRequest(
-  kind: Kind,
-  body: Record<string, any>,
-  call: Call,
-  fields: readonly string[] = FIELDS[kind],
-): Record<string, any> {
-  let sent: Record<string, any> = { ...body };
-  for (const f of fields) {
-    if (!(f in body)) continue;
-    sent[f] =
-      DATA_FIELDS.has(f) && isObject(body[f])
-        ? redactPayload(body[f], "llm", { placeholders: call.map })
-        : redactStructure(body[f], call.map);
+  /** `about`: what the model knows about the request besides its `body`. `counts`: no model reads it. */
+  constructor(
+    readonly format: Format,
+    private readonly body: Json,
+    readonly options: ProtectClientOptions,
+    about: Json = {},
+    private readonly counts = false,
+  ) {
+    const claude = format === "anthropic";
+    this.request = { ...body, ...about };
+    this.json = jsonAnswer(format, body);
+    this.history = new History(options.placeholders === false ? undefined : mapFor(format, this.request, options.restoreInUrls), {
+      to: claude ? "anthropic" : "openai",
+      steady: claude || isClaude(body.model),
+      after: goesOnFrom(format, this.request),
+      keepsSystem: claude,
+      counts,
+      cut: Boolean(body.compaction),
+    });
   }
-  if (call.map && call.map.size > 0 && call.options.instruction !== false) {
-    const names = placeholdersIn(fields.map((f) => sent[f]));
-    if (names.length) sent = withLine(kind, sent, instructionFor(names));
-  }
-  return sent;
-}
 
-/**
- * Restored copy of a value; `arguments` / `partial_json` and JSON answers are
- * JSON-escaped. `free`: inside tool arguments or a structured result, where
- * no key is a protocol key.
- */
-function restoreDeep(v: unknown, call: Call, key = "", depth = 0, free = false): unknown {
-  const map = call.map!;
-  if (depth > 64) return v;
-  if (typeof v === "string") {
-    const json = key === "arguments" || key === "partial_json" || (call.json && (key === "content" || key === "text" || key === "output_text"));
-    return json ? map.restoreJsonFragment(v) : map.restoreText(v);
+  get map(): PlaceholderMap | undefined {
+    return this.history.map;
   }
-  // A record in a list under a data key is the application's data, as in redactItem.
-  if (Array.isArray(v)) return v.map((x) => restoreDeep(x, call, key, depth + 1, free || (FREE.has(key) && isRecord(x))));
-  if (isObject(v)) {
-    const out: Record<string, unknown> = Object.create(Object.getPrototypeOf(v));
-    for (const [k, x] of Object.entries(v)) {
-      const container = x !== null && typeof x === "object";
-      if (free) out[k] = restoreDeep(x, call, k, depth + 1, true);
-      // Only a plain protocol value is skipped: an object under "input" or
-      // "data" holds placeholders the caller needs back.
-      else if (OPAQUE.has(k) || (LEAF.has(k) && !container)) out[k] = x;
-      else out[k] = restoreDeep(x, call, k, depth + 1, (LEAF.has(k) && container) || (FREE.has(k) && isObject(x)));
+
+  /** The request without the user's data, and with the line that asks the model to copy the placeholders. */
+  redact(fields: readonly string[] = FIELDS[this.format]): Json {
+    return wholeWalk(() => {
+      const given = pick(this.body, fields);
+      const talk = redactTalk(this.history, pick(given, SYSTEM), pick(given, MESSAGES));
+      const others = Object.entries(given).filter(([k]) => !(k in talk)).map(([k, v]) => [k, redactField(k, v, this.map)]);
+      const sent: Json = { ...this.body, ...talk, ...Object.fromEntries(others) };
+      const found = this.counts || this.options.instruction === false ? undefined : this.history.line();
+      if (!found) return sent;
+      const { line, place } = found;
+      if (place === undefined) return withLine(this.format, sent, line);
+      const name = MESSAGES.find((k) => k in sent)!;
+      return { ...sent, [name]: withNote(sent[name], line, place, this.format === "anthropic") };
+    });
+  }
+
+  /** The answer with the real values. */
+  restore(data: unknown): unknown {
+    if (!isObject(data)) return data;
+    let answer: Json = data;
+    if (this.map && !this.map.isBlank) {
+      const json = this.json || isJson((data as Json).text?.format); // it can stand in a stored prompt, or an earlier request
+      this.report(answerStrings(answerView(this.format, data) ?? data, json));
+      answer = restoreStructure(data, this.map, json) as Json;
     }
-    return out;
+    const wrote = partLists(data);
+    const gave = partLists(answer);
+    wrote.forEach((was, n) => this.history.remember(was, gave[n]!));
+    this.keep(data, wrote[0], gave[0]);
+    return answer;
   }
-  return v;
+
+  /** The provider may keep the conversation with this answer. `wrote`, `gave`: see History.keep. */
+  keep(answer: unknown, wrote?: readonly unknown[], gave?: readonly unknown[]): void {
+    const about = [this.format, this.request, answer] as const;
+    this.history.keep(keptAs(...about), wrote, gave, itemsOf(...about));
+  }
+
+  /** Tell about placeholders in the answer that were not copied exactly. */
+  report(texts: Iterable<readonly [text: string, kind: StringKind]>, streamed = false): void {
+    reportOn(texts, this.map, this.options, streamed);
+  }
 }
 
-function finishReport(call: Call, texts: string[]): void {
-  if (!call.map || call.map.size === 0) return;
-  const report = mergeReports(texts.map((t) => call.map!.diagnose(t)));
-  if (call.options.strict && (report.lost.length || report.unknown.length)) {
-    throw new PlaceholderRestoreError(report.lost, report.unknown);
-  }
-  (call.options.onReport ?? defaultReport)(report);
-}
-
-function answerView(kind: Kind, data: Record<string, any>): unknown {
-  if (kind === "openai.chat") return data.choices?.map((c: any) => c.message);
-  if (kind === "openai.responses") return data.output;
+function answerView(format: Format, data: Json): unknown {
+  if (format === "openai.chat") return data.choices?.map((c: any) => c.message);
+  if (format === "openai.responses") return data.output;
   return data.content;
 }
 
-function restoreAnswer(call: Call, data: unknown): unknown {
-  if (!call.map || call.map.size === 0 || !isObject(data)) return data;
-  finishReport(call, [JSON.stringify(answerView(call.kind, data) ?? data)]);
-  return restoreDeep(data, call);
+/** The lists of parts in an answer: the content of a message, then LiteLLM's `thinking_blocks` of each choice. */
+function partLists(answer: Json): unknown[][] {
+  const choices = Array.isArray(answer.choices) ? answer.choices : [];
+  return [answer.content, ...choices.map((c) => c?.message?.thinking_blocks)].map((l) => (Array.isArray(l) ? l : []));
 }
 
-// --- streams -----------------------------------------------------------------
-
-/** Restorers keyed by the text they restore (a choice's content, one tool call's arguments, ...). */
-class Pieces {
-  private readonly restorers = new Map<string, StreamRestorer>();
-  readonly raw = new Map<string, string>();
-  constructor(private readonly map: PlaceholderMap) {}
-
-  push(key: string, text: string, mode: "text" | "json"): string {
-    let r = this.restorers.get(key);
-    if (!r) {
-      r = new StreamRestorer(this.map, mode);
-      this.restorers.set(key, r);
-    }
-    this.raw.set(key, (this.raw.get(key) ?? "") + text);
-    return r.push(text);
-  }
-
-  flush(key: string): string {
-    const r = this.restorers.get(key);
-    return r ? r.flush() : "";
-  }
-
-  keys(): string[] {
-    return [...this.restorers.keys()];
-  }
-}
+// --- streams ---------------------------------------------------------------------
 
 interface Handler {
-  item(chunk: any): any[];
+  item(event: any): any[];
+  /** What is left when the stream is over. */
   end(): any[];
   /** Every streamed text as the model wrote it, for the placeholder check. */
-  texts(): string[];
+  texts(): Iterable<readonly [text: string, kind: StringKind]>;
 }
 
-const clone = <T>(v: T): T => structuredClone(v);
+// The texts in a piece of a chat answer.
+const DELTA_TEXT = ["content", "refusal", "reasoning_content", "reasoning"];
+// These are complete in each piece. In the last one LiteLLM puts what has no
+// place in OpenAI's format: summaries, citations, results of server tools.
+const DELTA_WHOLE = ["annotations", "reasoning_items", "provider_specific_fields"];
 
-/** OpenAI chat completion chunks. Held text goes into the choice's finish_reason chunk. */
+/** OpenAI chat completion chunks. Held text goes into the choice's finish_reason chunk, or into one more chunk. */
 function chatHandler(call: Call): Handler {
-  const p = new Pieces(call.map!);
-  let last: any = null;
-  const textMode = call.json ? "json" : "text";
-  const flushChoice = (out: any, idx: number) => {
-    const choice = out.choices.find((c: any) => c.index === idx);
-    for (const field of ["content", "refusal"]) {
-      const rest = p.flush(`${idx}:${field}`);
-      if (rest) choice.delta[field] = (choice.delta[field] ?? "") + rest;
+  const p = new Pieces(call.map);
+  let last: any;
+  // LiteLLM with Claude: the signed thinking blocks of each choice, as the
+  // model wrote them and as the application gets them.
+  const thinking = new Map<number, { wrote: Json[]; gave: Json[]; now: string }>();
+
+  /** A piece of a thinking block. The last one has the signature. */
+  const think = (i: number, block: any): void => {
+    const t = thinking.get(i) ?? { wrote: [], gave: [], now: "" };
+    thinking.set(i, t);
+    if (block.type === "redacted_thinking") {
+      t.wrote.push({ ...block });
+      t.gave.push({ ...block });
+      return;
     }
-    for (const key of p.keys().filter((k) => k.startsWith(`${idx}:tool:`))) {
-      const rest = p.flush(key);
+    const { signature } = block;
+    const key = `${i}:thinking:${t.wrote.length}`;
+    let text = p.push(key, block.thinking ?? "", "exact");
+    if (signature) text += p.flush(key);
+    if (text || block.thinking != null) block.thinking = text;
+    t.now += text;
+    if (!signature) return;
+    t.wrote.push({ type: "thinking", signature, thinking: p.raw.get(key)![0] });
+    t.gave.push({ type: "thinking", signature, thinking: t.now });
+    t.now = "";
+  };
+
+  /** Choice `i` is over: its held text goes into `delta`. */
+  const flush = (i: number, delta: any): void => {
+    const signed = thinking.get(i);
+    if (signed) call.history.remember(signed.wrote, signed.gave);
+    thinking.delete(i);
+    for (const key of p.holding()) {
+      const [choice, field, n] = key.split(":") as [string, string, string?];
+      const rest = Number(choice) === i ? p.flush(key) : "";
       if (!rest) continue;
-      const tIdx = Number(key.split(":")[2]);
-      choice.delta.tool_calls ??= [];
-      let tc = choice.delta.tool_calls.find((t: any) => t.index === tIdx);
-      if (!tc) choice.delta.tool_calls.push((tc = { index: tIdx, function: {} }));
-      tc.function ??= {};
-      tc.function.arguments = (tc.function.arguments ?? "") + rest;
+      if (field === "tool_calls") {
+        const calls: any[] = (delta.tool_calls ??= []);
+        const at = calls.findIndex((t, pos) => (t.index ?? pos) === Number(n));
+        const tool = calls[at < 0 ? calls.push({ index: Number(n) }) - 1 : at];
+        tool.function = { ...tool.function, arguments: (tool.function?.arguments ?? "") + rest };
+      } else if (field === "function_call") {
+        delta.function_call = { ...delta.function_call, arguments: (delta.function_call?.arguments ?? "") + rest };
+      } else if (field === "thinking") { // a block that was cut off
+        (delta.thinking_blocks ??= []).push({ type: "thinking", thinking: rest });
+      } else {
+        delta[field] = (delta[field] ?? "") + rest;
+      }
     }
   };
+
   return {
     item(chunk) {
-      const out = clone(chunk);
-      for (const c of out.choices ?? []) {
-        const d = c.delta ?? {};
-        for (const field of ["content", "refusal"]) {
-          if (typeof d[field] === "string" && d[field]) d[field] = p.push(`${c.index}:${field}`, d[field], textMode);
+      if (!chunk?.choices?.length) return [chunk];
+      last = structuredClone(chunk);
+      last.choices.forEach((c: any, pos: number) => {
+        const i: number = c.index ?? pos;
+        const d = c.delta;
+        if (!d) return;
+        for (const f of DELTA_TEXT) {
+          if (typeof d[f] === "string" && d[f]) d[f] = p.push(`${i}:${f}`, d[f], f === "content" && call.json ? "json" : "text");
         }
-        for (const tc of d.tool_calls ?? []) {
-          const a = tc.function?.arguments;
-          if (typeof a === "string" && a) tc.function.arguments = p.push(`${c.index}:tool:${tc.index}`, a, "json");
+        for (const block of d.thinking_blocks ?? []) think(i, block);
+        for (const f of DELTA_WHOLE) {
+          if (!d[f]) continue;
+          d[f] = p.whole(d[f]);
+          // It can hold the same pieces as the delta.
+          for (const k of [...DELTA_TEXT, "thinking_blocks"]) if (d[f][k] && d[k]) d[f][k] = d[k];
         }
-        if (c.finish_reason) flushChoice(out, c.index);
-      }
-      if ((out.choices ?? []).length) last = out;
-      return [out];
+        (d.tool_calls ?? []).forEach((t: any, n: number) => {
+          const args = t.function?.arguments;
+          if (typeof args === "string" && args) t.function.arguments = p.push(`${i}:tool_calls:${t.index ?? n}`, args, "json");
+        });
+        const args = d.function_call?.arguments; // the older functions API
+        if (typeof args === "string" && args) d.function_call.arguments = p.push(`${i}:function_call`, args, "json");
+        if (c.finish_reason) flush(i, d);
+      });
+      return [last];
     },
     end() {
-      if (!last) return [];
-      const extra = clone(last);
-      for (const c of extra.choices) {
-        c.delta = {};
-        c.finish_reason = c.finish_reason ?? null;
-        flushChoice(extra, c.index);
-      }
-      const any = extra.choices.some((c: any) => Object.keys(c.delta).length > 0);
-      return any ? [extra] : [];
+      const open = new Set([...p.holding().map((k) => parseInt(k, 10)), ...thinking.keys()]);
+      const choices = [...open].map((index) => {
+        const delta = {};
+        flush(index, delta);
+        return { ...last.choices[0], index, delta, finish_reason: null };
+      });
+      const left = choices.filter((c) => Object.keys(c.delta).length);
+      return left.length ? [{ ...last, choices: left, ...("usage" in last ? { usage: null } : {}) }] : [];
     },
-    texts: () => [...p.raw.values()],
+    texts: () => p.raw.values(),
   };
 }
 
-/** OpenAI legacy completion chunks. Held text goes into the choice's finish_reason chunk. */
+/** Chunks of the older completions API. Held text goes into the choice's finish_reason chunk, or into one more chunk. */
 function completionsHandler(call: Call): Handler {
-  const p = new Pieces(call.map!);
-  let last: any = null;
+  const p = new Pieces(call.map);
+  let last: any;
   return {
     item(chunk) {
-      const out = clone(chunk);
-      for (const c of out.choices ?? []) {
-        if (typeof c.text === "string" && c.text) c.text = p.push(String(c.index), c.text, "text");
-        if (c.finish_reason) c.text = (c.text ?? "") + p.flush(String(c.index));
-      }
-      if ((out.choices ?? []).length) last = out;
-      return [out];
+      if (!chunk?.choices?.length) return [chunk];
+      const choices = chunk.choices.map((c: any, pos: number) => {
+        const key = String(c.index ?? pos);
+        const text = typeof c.text === "string" && c.text ? p.push(key, c.text, "text") : c.text;
+        const rest = c.finish_reason ? p.flush(key) : "";
+        return rest ? { ...c, text: (text ?? "") + rest } : { ...c, text };
+      });
+      return [(last = { ...chunk, choices })];
     },
     end() {
-      if (!last) return [];
-      const extra = clone(last);
-      extra.choices = extra.choices
-        .map((c: any) => ({ ...c, text: p.flush(String(c.index)), finish_reason: null }))
-        .filter((c: any) => c.text);
-      return extra.choices.length ? [extra] : [];
+      const choices = p.holding().map((key) => ({ ...last.choices[0], index: Number(key), text: p.flush(key), finish_reason: null }));
+      return choices.length ? [{ ...last, choices }] : [];
     },
-    texts: () => [...p.raw.values()],
+    texts: () => p.raw.values(),
   };
 }
 
-/** Anthropic message stream events. Held text goes out as one extra delta before content_block_stop. */
-function anthropicHandler(call: Call): Handler {
-  const p = new Pieces(call.map!);
-  const lastDelta = new Map<string, any>();
-  const fields: Record<string, [string, "text" | "json"]> = {
-    text_delta: ["text", call.json ? "json" : "text"],
-    input_json_delta: ["partial_json", "json"],
-    thinking_delta: ["thinking", "text"],
-  };
-  const extras = (index: number) => {
-    const out: any[] = [];
-    for (const field of ["text", "partial_json", "thinking"]) {
-      const key = `${index}:${field}`;
-      const rest = p.flush(key);
-      const ev = lastDelta.get(key);
-      if (rest && ev) {
-        const extra = clone(ev);
-        extra.delta[field] = rest;
-        out.push(extra);
-      }
+// Type of an Anthropic delta -> its text, and how that is restored.
+const DELTAS: Record<string, [field: string, mode: StreamMode]> = {
+  text_delta: ["text", "text"],
+  input_json_delta: ["partial_json", "json"],
+  thinking_delta: ["thinking", "exact"],
+  compaction_delta: ["content", "exact"],
+};
+
+/** The content blocks of a streamed Anthropic answer, put together from its events. */
+class Blocks {
+  readonly all: Json[] = [];
+
+  add({ type, index, content_block, delta }: any): void {
+    if (type === "content_block_start") this.all[index] = { ...content_block };
+    if (type !== "content_block_delta") return;
+    const block = (this.all[index] ??= {});
+    if (delta.type === "citations_delta") block.citations = [...(block.citations ?? []), delta.citation];
+    else if (delta.type === "signature_delta") block.signature = delta.signature;
+    else if (delta.type === "compaction_delta") Object.assign(block, { ...delta, type: block.type });
+    else if (DELTAS[delta.type]) {
+      const [field] = DELTAS[delta.type]!;
+      block[field] = (block[field] ?? "") + (delta[field] ?? "");
     }
-    return out;
+  }
+
+  /** Block `index` is complete. */
+  stop(index: number): void {
+    const { partial_json, ...block } = this.all[index] ?? {};
+    if (!partial_json) return;
+    try {
+      block.input = JSON.parse(partial_json);
+    } catch {
+      block.input = partial_json; // cut off: the application cannot send it back
+    }
+    this.all[index] = block;
+  }
+}
+
+/** Events of an Anthropic message. Held text goes out as one more delta before the block ends. */
+function anthropicHandler(call: Call): Handler {
+  const p = new Pieces(call.map);
+  const [wrote, gave] = [new Blocks(), new Blocks()];
+  let signed = -1; // the last signed block
+  let message: any;
+
+  const modeOf = (type: string): StreamMode => (type === "text_delta" && call.json ? "json" : DELTAS[type]![1]);
+  /** The held text of block `index`, or of all. */
+  const held = (index?: number): any[] =>
+    p.holding().flatMap((key) => {
+      const [at, type] = key.split(":") as [string, string];
+      const rest = index === undefined || index === Number(at) ? p.flush(key) : "";
+      return rest ? [{ type: "content_block_delta", index: Number(at), delta: { type, [DELTAS[type]![0]]: rest } }] : [];
+    });
+
+  /** A block can come whole, or with the start of its text. */
+  const start = (index: number, block: any): any => {
+    if (isSummary(block)) return { ...block, content: whole(index, block.content) };
+    const type = block?.type === "text" ? "text_delta" : block?.type === "thinking" ? "thinking_delta" : undefined;
+    if (!type || !block[block.type]) return p.whole(block, call.json);
+    return { ...block, [block.type]: p.push(`${index}:${type}`, block[block.type], modeOf(type)) };
   };
+  /** A summary is one piece: the SDK does not add up several. */
+  const whole = (index: number, text: any): any => {
+    const key = `${index}:compaction_delta`;
+    return typeof text === "string" && text ? p.push(key, text, "exact") + p.flush(key) : text;
+  };
+
+  const next = (ev: any): any[] => {
+    const { type, index, delta } = ev ?? {};
+    if (type === "message_start") return [p.whole(ev, call.json)];
+    if (type === "content_block_start") return [{ ...ev, content_block: start(index, ev.content_block) }];
+    if (type === "content_block_stop") return [...held(index), ev];
+    if (type === "message_delta" || type === "message_stop") return [...held(), ev]; // not every server sends the event before
+    if (type !== "content_block_delta") return [ev];
+    if (delta.type === "citations_delta") return [{ ...ev, delta: { ...delta, citation: p.whole(delta.citation) } }];
+    if (delta.type === "compaction_delta") return [{ ...ev, delta: { ...delta, content: whole(index, delta.content) } }];
+    const [field] = DELTAS[delta.type] ?? [];
+    if (!field || typeof delta[field] !== "string" || !delta[field]) return [ev];
+    return [{ ...ev, delta: { ...delta, [field]: p.push(`${index}:${delta.type}`, delta[field], modeOf(delta.type)) } }];
+  };
+
   return {
     item(ev) {
-      if (ev?.type === "content_block_delta") {
-        const spec = fields[ev.delta?.type];
-        const value = spec ? ev.delta[spec[0]] : undefined;
-        if (spec && typeof value === "string" && value) {
-          const out = clone(ev);
-          const key = `${ev.index}:${spec[0]}`;
-          out.delta[spec[0]] = p.push(key, value, spec[1]);
-          lastDelta.set(key, out);
-          return [out];
+      const out = next(ev);
+      wrote.add(ev);
+      for (const e of out) gave.add(e);
+      if (ev.type === "message_start") ({ message } = ev);
+      if (ev.type === "content_block_stop") {
+        for (const blocks of [wrote, gave]) blocks.stop(ev.index);
+        if (hasSigned([wrote.all[ev.index]])) {
+          call.history.remember(wrote.all.slice(signed + 1), gave.all.slice(signed + 1));
+          signed = ev.index;
         }
       }
-      if (ev?.type === "content_block_stop") return [...extras(ev.index), ev];
-      if (ev?.type === "content_block_start" || ev?.type === "message_start") return [restoreDeep(ev, call)];
-      return [ev];
-    },
-    end() {
-      const idx = new Set(p.keys().map((k) => Number(k.split(":")[0])));
-      return [...idx].flatMap((i) => extras(i));
-    },
-    texts: () => [...p.raw.values()],
-  };
-}
-
-/** OpenAI Responses API events. Held text goes out as one extra delta before the matching .done event. */
-function responsesHandler(call: Call): Handler {
-  const p = new Pieces(call.map!);
-  const lastDelta = new Map<string, any>();
-  const keyOf = (ev: any, prefix: string) =>
-    [prefix, ev.item_id, ev.output_index, ev.content_index, ev.summary_index].join(":");
-  return {
-    item(ev) {
-      const t: string = ev?.type ?? "";
-      if (t.endsWith(".delta") && typeof ev.delta === "string" && t !== "response.audio.delta") {
-        const prefix = t.slice(0, -".delta".length);
-        const json = prefix.includes("arguments") || (call.json && prefix === "response.output_text");
-        const out = clone(ev);
-        const key = keyOf(ev, prefix);
-        out.delta = p.push(key, ev.delta, json ? "json" : "text");
-        lastDelta.set(key, out);
-        return [out];
-      }
-      const out: any[] = [];
-      if (t.endsWith(".done")) {
-        const key = keyOf(ev, t.slice(0, -".done".length));
-        const rest = p.flush(key);
-        const lastEv = lastDelta.get(key);
-        if (rest && lastEv) out.push({ ...clone(lastEv), delta: rest });
-      }
-      const done = t.endsWith(".done") || t === "response.completed" || t === "response.incomplete" || t === "response.failed";
-      out.push(done ? restoreDeep(ev, call) : ev);
+      if (ev.type === "message_stop") call.keep(message, wrote.all, gave.all);
       return out;
     },
-    end() {
-      return [];
-    },
-    texts: () => [...p.raw.values()],
+    end: () => held(),
+    texts: () => p.raw.values(),
   };
 }
 
-function handlerFor(call: Call): Handler {
-  if (call.kind === "openai.chat") return chatHandler(call);
-  if (call.kind === "openai.responses") return responsesHandler(call);
-  if (call.kind === "openai.completions") return completionsHandler(call);
-  return anthropicHandler(call);
+const RESPONSE_END = new Set(["response.completed", "response.incomplete", "response.failed"]);
+
+/**
+ * Events of the OpenAI Responses API. Held text goes out as one more delta
+ * before the event that ends it: its .done event or, when a server leaves that
+ * out, the next one that comes later.
+ */
+function responsesHandler(call: Call): Handler {
+  const p = new Pieces(call.map);
+  const last = new Map<string, any>(); // the last delta of each text
+  let { json } = call;
+  const held = (which: (key: string) => boolean = () => true): any[] =>
+    p.holding().filter(which).map((key) => ({ ...last.get(key), delta: p.flush(key) })).filter((ev) => ev.delta);
+  return {
+    item(ev) {
+      const type = String(ev?.type);
+      const [, prefix, ending] = /^(.*)\.([^.]*)$/.exec(type) ?? [];
+      const key = [prefix, ev.item_id, ev.output_index, ev.content_index, ev.summary_index].join(":");
+      const over = RESPONSE_END.has(type);
+      json ||= isJson(ev.response?.text?.format); // it says so itself, see Call.restore
+      if (type === "response.created" || over) call.keep(ev.response);
+      if (type === "response.output_item.done") call.keep({ output: [ev.item] });
+      if (ending === "delta" && typeof ev.delta === "string" && type !== "response.audio.delta") {
+        const inJson = prefix!.includes("arguments") || (json && prefix === "response.output_text");
+        const out = { ...ev, delta: p.push(key, ev.delta, inJson ? "json" : "text") };
+        last.set(key, out);
+        return [out];
+      }
+      if (ending !== "done" && ending !== "added" && !over) return [ev];
+      const item = type === "response.output_item.done";
+      const out = over ? held() : ending === "done" ? held((k) => k === key || (item && last.get(k).output_index === ev.output_index)) : [];
+      return [...out, p.whole(ev, json)];
+    },
+    end: () => held(),
+    texts: () => p.raw.values(),
+  };
 }
+
+const HANDLERS: Record<Format, (call: Call) => Handler> = {
+  "openai.chat": chatHandler,
+  "openai.responses": responsesHandler,
+  "openai.completions": completionsHandler,
+  "openai.conversations": responsesHandler,
+  anthropic: anthropicHandler,
+};
 
 function isStream(v: unknown): v is AsyncIterable<unknown> & { controller: AbortController } {
   return isObject(v) && typeof (v as any)[Symbol.asyncIterator] === "function" && "controller" in v;
 }
 
 /** The SDK's own Stream class, handing out restored copies. */
-function restoreStream(call: Call, stream: any): any {
-  const handler = handlerFor(call);
+function restoreStream(call: Call, stream: any, span?: any): any {
+  const handler = HANDLERS[call.format](call);
   async function* restored(): AsyncGenerator<unknown> {
-    for await (const chunk of stream) for (const out of handler.item(chunk)) yield out;
-    for (const out of handler.end()) yield out;
-    finishReport(call, handler.texts());
+    withhold(span);
+    for await (const event of stream) yield* handler.item(event);
+    yield* handler.end();
+    call.report(handler.texts(), true);
   }
-  const Ctor = stream.constructor;
-  return new Ctor(() => restored()[Symbol.asyncIterator](), stream.controller);
+  return new stream.constructor(() => restored(), stream.controller);
 }
 
-// --- patching ------------------------------------------------------------------
+/**
+ * The Anthropic SDK can write what is said on its own spans (contentMode:
+ * "content"). It gets the request without the user's data, but messages.stream()
+ * records the answer the way the application gets it: leave that one out.
+ */
+function withhold(sdkCall: any): void {
+  if (sdkCall?.span) sdkCall.span = Object.create(sdkCall.span, { isRecording: { value: () => false } });
+}
 
-function wrapCreate(kind: Kind, original: AnyFn, options: ProtectClientOptions): AnyFn {
-  const wrapped = function (this: unknown, body: any, reqOptions?: any) {
-    if (!isObject(body)) return original.call(this, body, reqOptions);
-    const given = isObject(reqOptions) ? (reqOptions[MAP_OPTION] as PlaceholderMap | undefined) : undefined;
-    const map =
-      given ?? (options.placeholders === false ? undefined : new PlaceholderMap({ restoreInUrls: options.restoreInUrls }));
-    const call: Call = { kind, map, json: jsonAnswer(kind, body), options };
-    let sendOptions = reqOptions;
-    if (given) {
-      const { [MAP_OPTION]: _drop, ...rest } = reqOptions;
-      sendOptions = rest;
+/** The body of an HTTP response with these events. */
+function eventBody(events: AsyncIterable<any>): ReadableStream {
+  const it = events[Symbol.asyncIterator]();
+  const bytes = new TextEncoder();
+  return new ReadableStream(
+    {
+      async pull(out) {
+        const { done, value } = await it.next();
+        if (done) out.close();
+        else out.enqueue(bytes.encode(`event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`));
+      },
+      async cancel() {
+        await it.return?.();
+      },
+    },
+    { highWaterMark: 0 }, // read nothing before the application does
+  );
+}
+
+// --- patching --------------------------------------------------------------------
+
+/**
+ * Call `original` with a redacted request. The SDK sends a body from the
+ * request options in place of the parameters, so that one is the request then.
+ */
+function send(original: AnyFn, params: unknown, reqOptions: any, fields: readonly string[], redact: (body: Json) => Json): any {
+  if (typeof reqOptions?.then === "function") throw new TypeError(UNREADABLE);
+  const request = readBody(params);
+  if (!reqOptions?.body) return original(redact(request), reqOptions);
+  return original(masked(request, fields), { ...reqOptions, body: redact(readBody(reqOptions.body)) });
+}
+
+const UNREADABLE = "taintward: cannot read a request that is not an object; nothing was sent";
+
+/** The request as the SDK writes it in JSON. Bytes, a file, a form or a stream would go out as they are. */
+function readBody(body: unknown): Json {
+  const raw = (v: object) => ArrayBuffer.isView(v) || v instanceof ArrayBuffer || v instanceof Blob || Symbol.iterator in v || Symbol.asyncIterator in v;
+  const json = isObject(body) && !raw(body) ? wholeWalk(() => asJson(body)) : undefined;
+  if (!isObject(json)) throw new TypeError(UNREADABLE);
+  return json;
+}
+
+/** `fn` on the answer. The promise stays the SDK's own. */
+function onAnswer(promise: any, fn: (data: unknown, props?: any) => unknown): any {
+  return typeof promise?._thenUnwrap === "function" ? promise._thenUnwrap(fn) : Promise.resolve(promise).then((data) => fn(data));
+}
+
+/** `ids`: so many arguments stand in front of the request: the id of a conversation. */
+function wrapCreate(format: Format, original: AnyFn, options: ProtectClientOptions, ids = 0): AnyFn {
+  return (...args) => {
+    const [params = {}, reqOptions] = args.slice(ids);
+    let call!: Call;
+    const promise = send(original.bind(undefined, ...args.slice(0, ids)), params, reqOptions, FIELDS[format], (body) => {
+      call = new Call(format, body, options, ids ? { conversation_id: args[0] } : {});
+      return call.redact();
+    });
+    return onAnswer(promise, (data, props) => (isStream(data) ? restoreStream(call, data, props?.options?.__span) : call.restore(data)));
+  };
+}
+
+/** The SDK's message threads read the events of a stream from the HTTP response: they need one with the real values. */
+function restoreResponse(create: AnyFn, client: unknown): AnyFn {
+  return (...args) => {
+    const promise = create(...args);
+    const received = promise?._responseProps?.bind(promise);
+    if (received) {
+      promise._responseProps = async () => {
+        const props = await received();
+        if (!props.options?.stream) return props;
+        return { ...props, response: new Response(eventBody(await promise.parseResponse(client, props)), props.response) };
+      };
     }
-    const sent = given ? body : redactRequest(kind, body, call);
-    const promise = original.call(this, sent, sendOptions);
-    const transform = (data: unknown) => {
-      if (!call.map || call.map.size === 0) return data;
-      return isStream(data) ? restoreStream(call, data) : restoreAnswer(call, data);
-    };
-    return typeof promise?._thenUnwrap === "function" ? promise._thenUnwrap(transform) : Promise.resolve(promise).then(transform);
+    return promise;
   };
-  (wrapped as any)[MARK] = true;
-  return wrapped;
-}
-
-function wrapEmbeddings(original: AnyFn): AnyFn {
-  const wrapped = function (this: unknown, body: any, reqOptions?: any) {
-    if (!isObject(body)) return original.call(this, body, reqOptions);
-    const input = body.input;
-    const text = typeof input === "string" || (Array.isArray(input) && input.every((x) => typeof x === "string"));
-    return original.call(this, text ? { ...body, input: redactPayload(input, "rag") } : body, reqOptions);
-  };
-  (wrapped as any)[MARK] = true;
-  return wrapped;
-}
-
-/** Anthropic messages.stream(): redact here, so the SDK's own tracing gets the redacted request too. */
-function wrapMessageStream(original: AnyFn, options: ProtectClientOptions): AnyFn {
-  const wrapped = function (this: unknown, body: any, reqOptions?: any) {
-    if (!isObject(body) || options.placeholders === false) return original.call(this, body, reqOptions);
-    const map = new PlaceholderMap({ restoreInUrls: options.restoreInUrls });
-    const sent = redactRequest("anthropic", body, { kind: "anthropic", map, json: false, options });
-    return original.call(this, sent, { ...(reqOptions ?? {}), [MAP_OPTION]: map });
-  };
-  (wrapped as any)[MARK] = true;
-  return wrapped;
 }
 
 /**
- * Calls whose answer holds none of the sent text (token counting,
- * moderation, compaction) still send it to the provider: redact it, with no
- * placeholder line. The answer is returned as it is.
+ * Calls whose answer holds none of the sent text (token counting, moderation)
+ * still send it to the provider: redact it the same way, with no line for the
+ * model.
  */
-function wrapCountTokens(
-  original: AnyFn,
-  options: ProtectClientOptions,
-  kind: Kind = "anthropic",
-  fields: readonly string[] = FIELDS[kind],
-): AnyFn {
-  const wrapped = function (this: unknown, body: any, reqOptions?: any) {
-    if (!isObject(body)) return original.call(this, body, reqOptions);
-    const map = options.placeholders === false ? undefined : new PlaceholderMap({ restoreInUrls: options.restoreInUrls });
-    const call: Call = { kind, map, json: false, options: { ...options, instruction: false } };
-    return original.call(this, redactRequest(kind, body, call, fields), reqOptions);
-  };
-  (wrapped as any)[MARK] = true;
-  return wrapped;
+function wrapOneWay(format: Format, original: AnyFn, options: ProtectClientOptions, fields = FIELDS[format]): AnyFn {
+  return (params = {}, reqOptions) =>
+    send(original, params, reqOptions, fields, (body) => new Call(format, body, options, {}, true).redact(fields));
 }
 
-/**
- * A batch answer comes back later, in another call, so it could not be
- * restored. The requests are sent with one-way masks instead of
- * placeholders, and the first call says so.
- */
-function patchBatches(resource: any, what: string, options: ProtectClientOptions): void {
-  let warned = false;
-  patch(resource?.batches, "create", (fn) => {
-    const wrapped = function (this: unknown, body: any, reqOptions?: any) {
-      if (!isObject(body) || !Array.isArray(body.requests)) return fn.call(this, body, reqOptions);
-      if (!warned) {
-        warned = true;
-        console.warn(`taintward: ${what} requests are sent with one-way masks ([PII], [SECRET]), not placeholders: a batch answer cannot be restored`);
-      }
-      const call: Call = { kind: "anthropic", map: undefined, json: false, options: { ...options, instruction: false } };
-      const requests = body.requests.map((r: any) =>
-        isObject(r) && isObject(r.params) ? { ...r, params: redactRequest("anthropic", r.params, call) } : r,
-      );
-      return fn.call(this, { ...body, requests }, reqOptions);
-    };
-    (wrapped as any)[MARK] = true;
-    return wrapped;
+/** Requests for later, or with fields that no model reads: with one-way masks. */
+function wrapMasked(original: AnyFn, fields: readonly string[], mask = (body: Json) => masked(body, fields)): AnyFn {
+  return (params = {}, reqOptions) => send(original, params, reqOptions, fields, mask);
+}
+
+/** Lists of token ids cannot be scanned and are sent as they are. */
+const isTokens = (value: unknown): boolean => (Array.isArray(value) ? value.every(isTokens) : typeof value === "number");
+
+function maskEmbeddings(body: Json): Json {
+  return wholeWalk(() => {
+    const texts = Object.entries(pick(body, INPUT_FIELDS)).filter(([, v]) => !isTokens(v));
+    return { ...body, ...Object.fromEntries(texts.map(([k, v]) => [k, redactPayload(v, "rag")])) };
   });
+}
+
+/**
+ * A call that reads what OpenAI has kept: an answer, or a conversation and its
+ * items. The id leads to the values, see History.keep. Nothing else is sent.
+ */
+function wrapLookUp(original: AnyFn, options: ProtectClientOptions, idOf: (args: any[]) => unknown = ([id]) => id): AnyFn {
+  return (...args) => {
+    const out = original(...args);
+    const call = new Call("openai.responses", {}, options, { conversation: idOf(args) });
+    const { map } = call;
+    if (!map?.size) return out;
+    if (typeof out?.[Symbol.asyncIterator] === "function") return restorePages(out, map);
+    return onAnswer(out, (data) => {
+      if (isStream(data)) return restoreStream(call, data);
+      return isObject(data) && data.object === "response" ? call.restore(data) : restoreStructure(data, map);
+    });
+  };
+}
+
+/** The promise of a list, which can be read like the list itself. */
+function restorePages(promise: any, map: PlaceholderMap): any {
+  const list = promise._thenUnwrap((page: any) => restorePage(page, map));
+  list[Symbol.asyncIterator] = async function* () {
+    yield* await list;
+  };
+  return list;
+}
+
+/** This page of a list, and those after it. */
+function restorePage(page: any, map: PlaceholderMap): any {
+  const next = page.getNextPage.bind(page);
+  page.data = restoreStructure(page.data, map);
+  page.getNextPage = async () => restorePage(await next(), map);
+  return page;
+}
+
+/** A warning that is given once for each client. */
+function warnOnce(text: string): () => void {
+  let done = false;
+  return () => {
+    if (!done) console.warn(text);
+    done = true;
+  };
+}
+
+/** A batch answer comes back later, in another call, so it could not be restored. */
+function patchBatches(resource: any, what: string): void {
+  const warn = warnOnce(`taintward: ${what} requests are sent with one-way masks ([PII], [SECRET]), not placeholders: a batch answer cannot be restored`);
+  patch(resource?.batches, "create", (fn) =>
+    wrapMasked(fn, ["requests", ...BESIDE], (body) => {
+      const { requests } = body;
+      if (!Array.isArray(requests)) return masked(body, ["requests", ...BESIDE]);
+      warn();
+      const sent = requests.map((r) => (isObject(r) && isObject(r.params) ? { ...r, params: masked(r.params, FIELDS.anthropic) } : r));
+      return { ...masked(body, BESIDE), requests: sent };
+    }),
+  );
 }
 
 // An OpenAI batch is a JSONL file uploaded with files.create({ purpose: "batch" }):
@@ -643,9 +697,9 @@ function patchBatches(resource: any, what: string, options: ProtectClientOptions
 const BATCH_FIELDS: Record<string, readonly string[]> = {
   "/v1/chat/completions": FIELDS["openai.chat"],
   "/v1/responses": FIELDS["openai.responses"],
-  "/v1/embeddings": ["input", "user"],
-  "/v1/completions": ["prompt", "suffix", "user"],
-  "/v1/moderations": ["input"],
+  "/v1/embeddings": INPUT_FIELDS,
+  "/v1/completions": FIELDS["openai.completions"],
+  "/v1/moderations": INPUT_FIELDS,
 };
 
 /** A batch file Taintward cannot read. It is not sent: sending it as it is would send its content unredacted. */
@@ -715,39 +769,24 @@ function parseBatchFile(data: Uint8Array): Array<Record<string, any>> {
   return requests;
 }
 
-/** One-way masks on the content fields of a request body (no placeholder map). */
-function maskFields(body: Record<string, any>, fields: readonly string[]): Record<string, any> {
-  const out = { ...body };
-  for (const f of fields) {
-    if (!(f in body)) continue;
-    out[f] = DATA_FIELDS.has(f) && isObject(body[f]) ? redactPayload(body[f], "llm", {}) : redactStructure(body[f], undefined);
-  }
-  return out;
-}
-
 /**
  * Mask the requests of an OpenAI batch file before it is uploaded. Files for
  * other purposes are passed through. A file it cannot read is not sent.
  */
 function patchBatchFiles(files: any): void {
-  let warned = false;
-  patch(files, "create", (fn) => {
-    const wrapped = function (this: unknown, body: any, reqOptions?: any) {
-      if (!isObject(body) || body.purpose !== "batch" || body.file == null) return fn.call(this, body, reqOptions);
-      return (async () => {
-        const { name, data, type } = await readUpload(body.file);
-        const requests = parseBatchFile(data);
-        if (!warned) {
-          warned = true;
-          console.warn("taintward: OpenAI batch files are sent with one-way masks ([PII], [SECRET]), not placeholders: a batch answer cannot be restored");
-        }
-        const lines = requests.map((r) => JSON.stringify({ ...r, body: maskFields(r.body, BATCH_FIELDS[r.url]!) }));
-        const file = new File([lines.join("\n") + "\n"], name || "batch.jsonl", type ? { type } : undefined);
-        return fn.call(this, { ...body, file }, reqOptions);
-      })();
-    };
-    (wrapped as any)[MARK] = true;
-    return wrapped;
+  const warn = warnOnce("taintward: OpenAI batch files are sent with one-way masks ([PII], [SECRET]), not placeholders: a batch answer cannot be restored");
+  patch(files, "create", (fn) => (params, reqOptions) => {
+    const body = reqOptions?.body ?? params;
+    if (!isObject(body) || body.purpose !== "batch" || body.file == null) return fn(params, reqOptions);
+    return (async () => {
+      const { name, data, type } = await readUpload(body.file);
+      const requests = parseBatchFile(data);
+      warn();
+      const lines = requests.map((r) => JSON.stringify({ ...r, body: masked(r.body, BATCH_FIELDS[r.url]!) }));
+      const file = new File([lines.join("\n") + "\n"], name || "batch.jsonl", type ? { type } : undefined);
+      const sent = { ...body, file };
+      return body === params ? fn(sent, reqOptions) : fn(sent, { ...reqOptions, body: sent });
+    })();
   });
 }
 
@@ -758,79 +797,77 @@ function patchBatchFiles(files: any): void {
  * a pointer there (it masks the file).
  */
 function patchUploads(uploads: any): void {
-  patch(uploads, "create", (fn) => {
-    const wrapped = function (this: unknown, body: any, reqOptions?: any) {
-      if (isObject(body) && body.purpose === "batch") {
-        return Promise.reject(
-          new BatchFileError(
-            'taintward: a batch file uploaded in parts with client.uploads cannot be masked; upload it with client.files.create({ file, purpose: "batch" }), which masks it. Nothing was sent',
-          ),
-        );
-      }
-      return fn.call(this, body, reqOptions);
-    };
-    (wrapped as any)[MARK] = true;
-    return wrapped;
-  });
-}
-
-/** client.withOptions(...) builds a new client object: protect that one too. */
-function patchCopies(client: any, protect: (c: any, o: ProtectClientOptions) => any, options: ProtectClientOptions): void {
-  patch(client, "withOptions", (fn) => {
-    const wrapped = (...args: any[]) => protect(fn(...args), options);
-    (wrapped as any)[MARK] = true;
-    return wrapped;
+  patch(uploads, "create", (fn) => (params, reqOptions) => {
+    if ((reqOptions?.body ?? params)?.purpose !== "batch") return fn(params, reqOptions);
+    return Promise.reject(
+      new BatchFileError(
+        'taintward: a batch file uploaded in parts with client.uploads cannot be masked; upload it with client.files.create({ file, purpose: "batch" }), which masks it. Nothing was sent',
+      ),
+    );
   });
 }
 
 function patch(resource: any, name: string, wrap: (fn: AnyFn) => AnyFn): boolean {
   const fn = resource?.[name];
   if (typeof fn !== "function") return false;
-  if (fn[MARK]) return true;
-  resource[name] = wrap(fn.bind(resource));
+  if (!fn[MARK]) resource[name] = Object.assign(wrap(fn.bind(resource)), { [MARK]: true });
   return true;
 }
 
 /** Patch an `OpenAI` client object in place and return it. */
 export function protectOpenAI<T>(client: T, options: ProtectClientOptions = {}): T {
   const c = client as any;
-  let ok = patch(c?.chat?.completions, "create", (fn) => wrapCreate("openai.chat", fn, options));
-  ok = patch(c?.responses, "create", (fn) => wrapCreate("openai.responses", fn, options)) || ok;
-  ok = patch(c?.embeddings, "create", wrapEmbeddings) || ok;
-  ok = patch(c?.completions, "create", (fn) => wrapCreate("openai.completions", fn, options)) || ok;
-  if (!ok) throw new TypeError("protectOpenAI: client has no chat.completions.create or responses.create");
+  const create = (resource: any, format: Format, name = "create", ids = 0) =>
+    patch(resource, name, (fn) => wrapCreate(format, fn, options, ids));
+  const oneWay = (resource: any, format: Format, name: string, fields?: readonly string[]) =>
+    patch(resource, name, (fn) => wrapOneWay(format, fn, options, fields));
+  const lookUp = (resource: any, name: string, idOf?: (args: any[]) => unknown) =>
+    patch(resource, name, (fn) => wrapLookUp(fn, options, idOf));
+
+  const covered = [
+    create(c?.chat?.completions, "openai.chat"),
+    create(c?.responses, "openai.responses"),
+    create(c?.completions, "openai.completions"),
+    patch(c?.embeddings, "create", (fn) => wrapMasked(fn, INPUT_FIELDS, maskEmbeddings)),
+  ];
+  if (!covered.includes(true)) throw new TypeError("protectOpenAI: client has no chat.completions.create or responses.create");
   // The beta namespace has its own copies of the same endpoints.
-  patch(c.beta?.chat?.completions, "create", (fn) => wrapCreate("openai.chat", fn, options));
-  patch(c.beta?.responses, "create", (fn) => wrapCreate("openai.responses", fn, options));
+  create(c.beta?.chat?.completions, "openai.chat");
+  create(c.beta?.responses, "openai.responses");
   for (const responses of [c.responses, c.beta?.responses]) {
-    patch(responses, "compact", (fn) => wrapCountTokens(fn, options, "openai.responses"));
-    patch(responses?.inputTokens, "count", (fn) => wrapCountTokens(fn, options, "openai.responses"));
+    create(responses, "openai.responses", "compact");
+    oneWay(responses?.inputTokens, "openai.responses", "count");
+    lookUp(responses, "retrieve");
+    lookUp(responses, "cancel");
+    lookUp(responses?.inputItems, "list");
   }
-  patch(c.moderations, "create", (fn) => wrapCountTokens(fn, options, "openai.responses", MODERATION_FIELDS));
-  patch(c.decisions, "create", (fn) => wrapCountTokens(fn, options, "openai.responses", DECISION_FIELDS));
+  const { conversations } = c;
+  create(conversations, "openai.conversations");
+  create(conversations, "openai.conversations", "update", 1);
+  lookUp(conversations, "retrieve");
+  create(conversations?.items, "openai.conversations", "create", 1);
+  lookUp(conversations?.items, "list");
+  for (const name of ["retrieve", "delete"]) lookUp(conversations?.items, name, (args) => args[1]?.conversation_id);
+  oneWay(c.moderations, "openai.completions", "create", INPUT_FIELDS);
+  oneWay(c.decisions, "openai.completions", "create", DECISION_FIELDS);
+  patch(c.batches, "create", (fn) => wrapMasked(fn, BESIDE)); // the requests are in a file
+  patch(c.chat?.completions, "update", (fn) => (id, ...rest) => wrapMasked(fn.bind(undefined, id), BESIDE)(...rest));
   patchBatchFiles(c.files);
   patchUploads(c.uploads);
-  patchCopies(c, protectOpenAI, options);
+  patch(c, "withOptions", (fn) => (...args) => protectOpenAI(fn(...args), options));
   return client;
 }
 
 /** Patch an `Anthropic` client object in place and return it. */
 export function protectAnthropic<T>(client: T, options: ProtectClientOptions = {}): T {
   const c = client as any;
-  if (!patch(c?.messages, "create", (fn) => wrapCreate("anthropic", fn, options))) {
-    throw new TypeError("protectAnthropic: client has no messages.create");
-  }
-  patch(c.messages, "stream", (fn) => wrapMessageStream(fn, options));
-  patch(c.messages, "countTokens", (fn) => wrapCountTokens(fn, options));
-  patchBatches(c.messages, "messages.batches", options);
+  if (typeof c?.messages?.create !== "function") throw new TypeError("protectAnthropic: client has no messages.create");
   // The beta namespace is a second set of the same endpoints.
-  const beta = c.beta?.messages;
-  if (beta) {
-    patch(beta, "create", (fn) => wrapCreate("anthropic", fn, options));
-    patch(beta, "stream", (fn) => wrapMessageStream(fn, options));
-    patch(beta, "countTokens", (fn) => wrapCountTokens(fn, options));
-    patchBatches(beta, "beta.messages.batches", options);
+  for (const [messages, what] of [[c.messages, "messages.batches"], [c.beta?.messages, "beta.messages.batches"]]) {
+    patch(messages, "create", (fn) => restoreResponse(wrapCreate("anthropic", fn, options), c));
+    patch(messages, "countTokens", (fn) => wrapOneWay("anthropic", fn, options));
+    patchBatches(messages, what);
   }
-  patchCopies(c, protectAnthropic, options);
+  patch(c, "withOptions", (fn) => (...args) => protectAnthropic(fn(...args), options));
   return client;
 }

@@ -78,6 +78,30 @@ function matchAt(re: RegExp, s: string, i: number): RegExpExecArray | null {
 }
 
 /**
+ * Characters `start` to `end` of `s`, a piece of a JSON string, with its
+ * escapes decoded, and where each character of that starts, plus the end.
+ * Null when it cuts an escape in two or has one that JSON does not know.
+ */
+export function unescape(s: string, start: number, end: number): { text: string; pos: number[] } | null {
+  const chars: string[] = [];
+  const pos: number[] = [];
+  for (let p = start; p < end; ) {
+    pos.push(p);
+    if (s[p] !== "\\") {
+      chars.push(s[p]!);
+      p++;
+      continue;
+    }
+    const m = matchAt(ESCAPE, s, p);
+    if (m === null || p + m[0].length > end) return null;
+    chars.push(m[1] !== undefined ? String.fromCharCode(parseInt(m[1], 16)) : SIMPLE[m[2]!]!);
+    p += m[0].length;
+  }
+  pos.push(end);
+  return { text: chars.join(""), pos };
+}
+
+/**
  * A strict JSON parser that keeps where every string and number is. Throws
  * when `s` is not a JSON object or array. `depth`: how deep `s` itself is.
  */
@@ -101,21 +125,7 @@ function read(s: string, repeatedKeys: boolean, depth: number): Node {
     }
     i = end + 1;
     if (!escaped) return { t: "str", text: s.slice(start, end), start, pos: null };
-    const chars: string[] = [];
-    const pos: number[] = [];
-    for (let p = start; p < end; ) {
-      pos.push(p);
-      if (s[p] !== "\\") {
-        chars.push(s[p]!);
-        p++;
-        continue;
-      }
-      const m = matchAt(ESCAPE, s, p) ?? fail();
-      chars.push(m[1] !== undefined ? String.fromCharCode(parseInt(m[1], 16)) : SIMPLE[m[2]!]!);
-      p += m[0].length;
-    }
-    pos.push(end);
-    return { t: "str", text: chars.join(""), start, pos };
+    return { t: "str", start, ...(unescape(s, start, end) ?? fail()) };
   };
   const value = (level: number): Node => {
     if (level > MAX_DEPTH) fail();
@@ -315,7 +325,7 @@ export function quoted(value: string, level: number): string {
 }
 
 /** The index of `x` in the sorted list `a`, or of the first larger one. */
-function lowerBound(a: readonly number[], x: number): number {
+export function lowerBound(a: readonly number[], x: number): number {
   let lo = 0;
   let hi = a.length;
   while (lo < hi) {
@@ -324,49 +334,6 @@ function lowerBound(a: readonly number[], x: number): number {
     else hi = mid;
   }
   return lo;
-}
-
-/**
- * The real value of each span ("start:end") of the JSON document `text` that
- * has an escape in it: "12 Main St\\nX" there is "12 Main St" + newline + "X".
- * The placeholder map keeps the real value; restore escapes it again where it
- * writes into JSON. Otherwise the value came back with its escapes doubled.
- * Spans without an escape, and text that is not JSON, are left out.
- */
-export function realValues(text: string, spans: readonly Span[]): Map<string, string> {
-  const out = new Map<string, string>();
-  if (!text.includes("\\") || !looksLikeJson(text)) return out;
-  const left = spans.filter((s) => text.slice(s.start, s.end).includes("\\"));
-  if (left.length === 0) return out;
-  const parts = (jsonParts(text, "") ?? []).filter((p) => p.pos !== null);
-  const starts = parts.map((p) => p.pos![0]!);
-  let json: boolean | undefined;
-  for (const s of left) {
-    const id = `${s.start}:${s.end}`;
-    const i = lowerBound(starts, s.start + 1) - 1;
-    if (i >= 0) {
-      const { pos, text: value } = parts[i]!;
-      const a = lowerBound(pos!, s.start);
-      const b = lowerBound(pos!, s.end);
-      if (pos![a] === s.start && pos![b] === s.end) {
-        out.set(id, value.slice(a, b));
-        continue;
-      }
-    }
-    // a key twice in one object, or a span that is not inside one value
-    try {
-      if (json === undefined) {
-        json = false;
-        JSON.parse(text);
-        json = true;
-      }
-      const real: unknown = json ? JSON.parse(`"${text.slice(s.start, s.end)}"`) : undefined;
-      if (typeof real === "string") out.set(id, real);
-    } catch {
-      // not JSON, or not one whole piece of a string
-    }
-  }
-  return out;
 }
 
 /** One "key": "value" pair: the value with its JSON escapes decoded, and where it is in the text. */

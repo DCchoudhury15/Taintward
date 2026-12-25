@@ -1,5 +1,5 @@
 import type { LanguageModelV4GenerateResult, LanguageModelV4StreamPart, LanguageModelV4Usage } from "@ai-sdk/provider";
-import { embedMany, generateText, streamText, tool, wrapEmbeddingModel, wrapLanguageModel } from "ai";
+import { Output, embedMany, generateText, streamText, tool, wrapEmbeddingModel, wrapLanguageModel } from "ai";
 import { MockEmbeddingModelV4, MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -45,10 +45,14 @@ describe("generate", () => {
     const inner = textModel(() => "ok");
     const model = wrapLanguageModel({ model: inner, middleware: taintwardMiddleware() });
     await generateText({ model, system: "You are helpful.", prompt: ASK });
-    const prompt = inner.doGenerateCalls[0]!.prompt;
-    expect(prompt[0]!.role).toBe("system");
-    expect(String(prompt[0]!.content)).toContain("<EMAIL_1>, <SSN_1>");
-    expect(prompt[1]).toEqual({ role: "system", content: "You are helpful." });
+    // Behind the application's own text: conversations with the same start
+    // share it in the provider's prompt cache. And no second message, which
+    // some servers refuse.
+    const [system, ...others] = inner.doGenerateCalls[0]!.prompt;
+    expect(system!.role).toBe("system");
+    expect(system!.content).toMatch(/^You are helpful\.\n\n/);
+    expect(system!.content).toContain("<EMAIL_1>, <SSN_1>");
+    expect(others.map((m) => m.role)).toEqual(["user"]);
   });
 
   it("no instruction and no change when there is nothing sensitive", async () => {
@@ -57,6 +61,41 @@ describe("generate", () => {
     const { text } = await generateText({ model, prompt: "What is 2 + 2?" });
     expect(inner.doGenerateCalls[0]!.prompt).toHaveLength(1);
     expect(text).toBe("4");
+  });
+
+  it("encrypted text of the provider goes back as it came, the rest of its search result is redacted", async () => {
+    // Detection finds something in one of a hundred long ones by chance.
+    const sealed = `gAAAAAB/${SSN}/Zk9Q==`;
+    const inner = textModel(() => "ok");
+    const model = wrapLanguageModel({ model: inner, middleware: taintwardMiddleware() });
+    const options = { google: { thoughtSignature: sealed } };
+    const row = { type: "web_search_result", url: "https://ok.example/", title: `about ${SSN}`, encryptedContent: sealed };
+    const result = (value: object) => ({
+      type: "tool-result" as const, toolCallId: "c1", toolName: "search", output: { type: "json" as const, value: value as any },
+    });
+    await generateText({
+      model,
+      messages: [
+        { role: "user", content: ASK },
+        {
+          role: "assistant",
+          content: [
+            { type: "reasoning", text: `the SSN is ${SSN}`, providerOptions: options },
+            { type: "tool-call", toolCallId: "c1", toolName: "search", input: { q: SSN }, providerExecuted: true, providerOptions: options },
+            result([row]),
+            { type: "tool-call", toolCallId: "c2", toolName: "own", input: {} },
+          ],
+        },
+        { role: "tool", content: [{ ...result([row]), toolCallId: "c2", toolName: "own" }] },
+      ],
+    });
+    const prompt = inner.doGenerateCalls[0]!.prompt;
+    const [reasoning, call, found] = prompt.find((m) => m.role === "assistant")!.content as any[];
+    expect([reasoning.providerOptions, call.providerOptions]).toEqual([options, options]);
+    expect(found.output.value).toEqual([{ ...row, title: "about <SSN_1>" }]);
+    // the result of the app's own tool is data
+    expect(JSON.stringify(prompt.filter((m) => m.role === "tool"))).not.toContain(SSN);
+    expect(JSON.stringify(prompt).replaceAll(sealed, "")).not.toContain(SSN);
   });
 
   it("instruction can be turned off", async () => {
@@ -171,6 +210,34 @@ describe("stream", () => {
     let out = "";
     for await (const t of result.textStream) out += t;
     expect(out).toBe(`Mail sent to ${EMAIL} and ${SSN} ok`);
+  });
+
+  it("an answer in a JSON format that was asked for stays valid JSON", async () => {
+    // Its text is JSON for a program: a value with a quote needs its escape,
+    // and a link in one string does not go on into the next.
+    const map = new PlaceholderMap();
+    map.placeholderFor('Al "Q" Lee', "PERSON");
+    const answer = '{"site":"https://ok.example/","name":"<PERSON_1>","mail":"<EMAIL_1>"}';
+    const want = { site: "https://ok.example/", name: 'Al "Q" Lee', mail: EMAIL };
+    const output = Output.object({ schema: z.object({ site: z.string(), name: z.string(), mail: z.string() }) });
+    const prompt = `I am Al "Q" Lee, ${EMAIL}`;
+
+    const whole = wrapLanguageModel({ model: textModel(() => answer), middleware: taintwardMiddleware({ map }) });
+    const { text, output: object } = await generateText({ model: whole, prompt, output });
+    expect(object).toEqual(want);
+    expect(text).toBe(JSON.stringify(want));
+
+    const inner = streamModel([
+      { type: "text-start", id: "t" },
+      ...answer.match(/.{1,5}/g)!.map((delta) => ({ type: "text-delta", id: "t", delta }) as LanguageModelV4StreamPart),
+      { type: "text-end", id: "t" },
+      { type: "finish", finishReason: stop, usage },
+    ]);
+    const result = streamText({ model: wrapLanguageModel({ model: inner, middleware: taintwardMiddleware({ map }) }), prompt, output });
+    let out = "";
+    for await (const t of result.textStream) out += t;
+    expect(out).toBe(JSON.stringify(want));
+    expect(await result.output).toEqual(want);
   });
 
   it("emits held text when the stream has no text-end part", async () => {

@@ -15,7 +15,7 @@ import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { describe, expect, it, vi } from "vitest";
-import { BatchFileError, protectAnthropic, protectOpenAI } from "../src/index.js";
+import { BatchFileError, protectAnthropic, protectOpenAI, redactPayload } from "../src/index.js";
 
 const SSN = "234-12-1234";
 const EMAIL = "jo.fox@example.com";
@@ -41,6 +41,10 @@ const EVENTS = [
   { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
   { type: "message_stop" },
 ];
+
+// Text that only the provider can read. Detection finds something in about
+// one of a hundred long ones by chance, and the provider refuses a changed one.
+const SEALED = `gAAAAAB/${SSN}/Zk9Q==`;
 
 type Sent = Array<{ path: string; body: any; text: string }>;
 
@@ -346,5 +350,92 @@ describe("records in a list", () => {
     expect(tool.content[0]).toEqual({ role: "manager", name: "<PERSON_1>", id: "<SSN_1>" });
     expect(tool.content[1].type).toBe("customer");
     expect(tool.content[2]).toEqual({ type: "text", text: "ssn <SSN_1>" });
+  });
+});
+
+describe("encrypted fields of a provider", () => {
+  it("OpenAI: they go back as they came", async () => {
+    expect(redactPayload(SEALED, "llm")).not.toBe(SEALED);
+    const sent: Sent = [];
+    const client = openai(sent);
+    await client.responses.create({
+      model: "m",
+      input: [
+        ...ASK,
+        { type: "reasoning", id: "rs_1", summary: [], encrypted_content: SEALED },
+        { type: "compaction", id: "c_1", encrypted_content: SEALED },
+        { type: "program", id: "p_1", call_id: "c", code: `f('${SSN}')`, fingerprint: SEALED },
+      ] as any,
+    });
+    const [ask, reasoning, compaction, program] = sent.at(-1)!.body.input.slice(-4);
+    expect(JSON.stringify(ask)).not.toContain(SSN);
+    expect([reasoning.encrypted_content, compaction.encrypted_content]).toEqual([SEALED, SEALED]);
+    // Nobody here knows who <SSN_1> is in that summary: another number.
+    expect(program.fingerprint).toBe(SEALED);
+    expect(program.code).toMatch(/^f\('<SSN_\d{6}>'\)$/);
+    // Gemini's OpenAI API signs its tool calls
+    const call = {
+      id: "c1", type: "function", function: { name: "f", arguments: "{}" },
+      extra_content: { google: { thought_signature: SEALED } },
+    };
+    await client.chat.completions.create({
+      model: "m",
+      messages: [...ASK, { role: "assistant", tool_calls: [call] } as any, { role: "tool", tool_call_id: "c1", content: "ok" }],
+    });
+    expect(sent.at(-1)!.body.messages.flatMap((m: any) => m.tool_calls ?? [])).toEqual([call]);
+  });
+
+  it("Anthropic: they go back as they came, the readable fields are redacted", async () => {
+    const sent: Sent = [];
+    const blocks: any[] = [
+      {
+        type: "web_search_tool_result", tool_use_id: "s1",
+        content: [{ type: "web_search_result", url: "https://ok.example/", title: `about ${SSN}`, encrypted_content: SEALED }],
+      },
+      { type: "advisor_tool_result", tool_use_id: "s3", content: { type: "advisor_redacted_result", encrypted_content: SEALED } },
+      {
+        type: "code_execution_tool_result", tool_use_id: "s2",
+        content: { type: "encrypted_code_execution_result", encrypted_stdout: SEALED, stderr: `no row ${SSN}`, return_code: 1, content: [] },
+      },
+      {
+        type: "text", text: "found",
+        citations: [{ type: "web_search_result_location", url: "https://ok.example/", title: null, cited_text: `it is ${SSN}`, encrypted_index: SEALED }],
+      },
+    ];
+    await anthropic(sent).messages.create({
+      model: "m", max_tokens: 9, messages: [...ASK, { role: "assistant", content: blocks }, ...ASK],
+    });
+    const [search, advisor, code, answer] = sent.at(-1)!.body.messages[1].content;
+    expect(advisor.content.encrypted_content).toBe(SEALED);
+    expect(search.content[0].encrypted_content).toBe(SEALED);
+    expect(code.content.encrypted_stdout).toBe(SEALED);
+    expect(answer.citations[0].encrypted_index).toBe(SEALED);
+    expect(sent.at(-1)!.text.replaceAll(SEALED, "")).not.toContain(SSN);
+  });
+
+  it("the same names in tool data are data", async () => {
+    const sent: Sent = [];
+    const fields = { encrypted_content: SSN, thought_signature: SSN, encrypted_stdout: SSN };
+    await anthropic(sent).messages.create({
+      model: "m", max_tokens: 9,
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_use", id: "t1", name: "f", input: fields },
+            { type: "tool_use", id: "t2", name: "f", input: { type: "web_search_result", encrypted_content: SSN } },
+          ],
+        },
+        {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: "t1", content: [fields, { type: "program", name: SSN, id: SSN }] as any },
+            { type: "tool_result", tool_use_id: "t2", content: { type: "row", ...fields } as any },
+            { encrypted_content: [SSN] } as any,
+          ],
+        },
+      ],
+    });
+    expect(sent.at(-1)!.text).not.toContain(SSN);
   });
 });

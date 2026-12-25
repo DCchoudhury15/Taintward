@@ -88,14 +88,13 @@ function ibanFormatOk(v: string): boolean {
 }
 
 /**
- * Email domain check: the part after the last "@" must end in a known
- * public suffix (ICANN section of the Public Suffix List) and have a
- * registrable domain in front of it.
+ * Whether `host` is a name under a known public suffix (ICANN section of the
+ * Public Suffix List). No domain that somebody registered has a "_":
+ * "example.org_backup.zip".
  */
-export function emailDomainOk(match: string): boolean {
-  const host = match.slice(match.lastIndexOf("@") + 1);
-  const r = parseDomain(host);
-  return Boolean(r.domain) && r.isIcann === true && !r.isIp;
+export function emailDomainOk(host: string): boolean {
+  const r = parseDomain(host, { validateHostname: false });
+  return Boolean(r.domain) && r.isIcann === true && !r.isIp && !r.domain!.includes("_");
 }
 
 /** A US-style phone check used for digits written one by one. */

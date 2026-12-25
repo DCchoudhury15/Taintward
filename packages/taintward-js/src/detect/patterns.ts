@@ -9,8 +9,9 @@
 import { Metadata } from "libphonenumber-js/core";
 import { findPhoneNumbersInText, type CountryCode, type PhoneNumber } from "libphonenumber-js/max";
 import {
-  bitcoinOk, cardOk, emailDomainOk, ibanCheck, ipOk, macOk, nhsOk, ssnInvalid,
+  bitcoinOk, cardOk, ibanCheck, ipOk, macOk, nhsOk, ssnInvalid,
 } from "./checks.js";
+import { findEmails } from "./email.js";
 
 /** Characters Python's `regex` module counts as \w. */
 export const W_IN = String.raw`\p{Alphabetic}\p{M}\p{Nd}\p{Pc}‌‍`;
@@ -37,6 +38,11 @@ export interface PatternRecognizer {
 }
 
 interface PatternSpec {
+  /**
+   * A group named "value" at its end is what is found, without the word that
+   * says what it is: a tool that is given the placeholder needs the key, not
+   * "api_key=" and the key.
+   */
   re: RegExp;
   score: number;
 }
@@ -66,7 +72,8 @@ function regexRecognizer(
           let score = p.score;
           if (opts.validate) score = opts.validate(cur) ? 1.0 : 0.0;
           if (opts.invalidate && opts.invalidate(cur)) score = 0.0;
-          if (score > 0) out.push({ entityType: entity, start, end: start + cur.length, score });
+          const end = start + cur.length;
+          if (score > 0) out.push({ entityType: entity, start: end - (m.groups?.value ?? cur).length, end, score });
         }
       }
       return out;
@@ -88,34 +95,28 @@ const SSN = regexRecognizer(
 );
 
 // --- Email --------------------------------------------------------------------
-const EMAIL_CH = `!#$%&'*+\\-/=?^_\`{|}~${W_IN}`;
-const EMAIL = regexRecognizer(
-  "EMAIL_ADDRESS",
-  [
-    {
-      re: new RegExp(
-        // The part before "@" is at most 256 characters here (Presidio's
-        // pattern has no limit). Without the limit every start position scans
-        // to the end of a long run with no "@", which is quadratic: 80 KB of
-        // "1-1-1-..." took seconds. A real local part is 64 at most.
-        `${B}((([${EMAIL_CH}])|([${EMAIL_CH}][${EMAIL_CH}.]{0,254}[${EMAIL_CH}]))[@]${W}+(?:-+${W}+)*(?:\\.${W}+(?:-+${W}+)*)+)${B}`,
-        I,
-      ),
-      score: 0.5,
-    },
-  ],
-  { context: ["email"], validate: emailDomainOk },
-);
+const EMAIL: PatternRecognizer = { entity: "EMAIL_ADDRESS", context: [], find: findEmails };
 
 // --- Credit card --------------------------------------------------------------
 // Issuer prefixes 4 (Visa), 51-55 (Mastercard), 6 (Discover etc.), 3 (Amex,
 // Diners, JCB), 1 (UATP). Luhn decides.
+// The first rule can start in the number in front of a card ("234-12-1235
+// 4111 1111 1111 1111") and does not look again. The second one takes only the
+// usual groups, and not with four more digits behind it: that is a table.
 const CARD = regexRecognizer(
   "CREDIT_CARD",
   [
     {
       re: new RegExp(
         `${B}(?!1[0-9]{12}(?![0-9]))((4[0-9]{3})|(5[0-5][0-9]{2})|(6[0-9]{3})|(1[0-9]{3})|(3[0-9]{3}))[- ]?([0-9]{3,4})[- ]?([0-9]{3,4})[- ]?([0-9]{3,5})${B}`,
+        I,
+      ),
+      score: 0.3,
+    },
+    {
+      re: new RegExp(
+        `(?<![${W_IN}-])(?:(?:4[0-9]{3}|5[1-5][0-9]{2}|6(?:011|5[0-9]{2}|4[4-9][0-9]))([ -])[0-9]{4}\\1[0-9]{4}\\1[0-9]{4}` +
+          `(?! [0-9]{4}(?![0-9]))|3[47][0-9]{2}([ -])[0-9]{6}\\2[0-9]{5})(?![${W_IN}-])`,
         I,
       ),
       score: 0.3,
@@ -315,6 +316,9 @@ interface NumberingPlan {
   nationalPrefixForParsing(): string | undefined;
 }
 
+// ", 321" after a number is an extension for libphonenumber-js, but not for
+// Python's phonenumbers: it can be the start of the next value.
+const COMMA_EXTENSION = /[ \u00a0\t]*[,;][ \u00a0\t,;:.-]*[0-9]{1,15}#?$/;
 const PHONE_SCORE = 0.4;
 const PHONE: PatternRecognizer = {
   entity: "PHONE_NUMBER",
@@ -334,8 +338,10 @@ const PHONE: PatternRecognizer = {
         continue;
       }
       for (const f of found) {
-        if (!nationalPrefixPresentIfRequired(f.number, text.slice(f.startsAt, f.endsAt))) continue;
-        out.push({ entityType: "PHONE_NUMBER", start: f.startsAt, end: f.endsAt, score: PHONE_SCORE });
+        const written = text.slice(f.startsAt, f.endsAt);
+        if (!nationalPrefixPresentIfRequired(f.number, written)) continue;
+        const end = f.startsAt + (f.number.ext ? written.replace(COMMA_EXTENSION, "") : written).length;
+        out.push({ entityType: "PHONE_NUMBER", start: f.startsAt, end, score: PHONE_SCORE });
       }
     }
     return out;
@@ -343,19 +349,21 @@ const PHONE: PatternRecognizer = {
 };
 
 // --- Secrets ------------------------------------------------------------------------
+// "scan_AKIA...": "_" is a letter for \b, but no key starts behind a letter.
+const NOT_IN_WORD = "(?<![A-Za-z0-9])";
 const SECRET_SPECS: Array<[string, string, number]> = [
   // AKIA = long-lived key, ASIA = temporary (STS) key.
-  ["AWS_ACCESS_KEY", `${B}(?:AKIA|ASIA)[0-9A-Z]{16}`, 0.95],
+  ["AWS_ACCESS_KEY", `${NOT_IN_WORD}(?:AKIA|ASIA)[0-9A-Z]{16}`, 0.95],
   ["GITHUB_TOKEN", `gh[pousr]_[A-Za-z0-9]{36}`, 0.95],
   // Fine-grained personal access token: github_pat_<22>_<59>.
   ["GITHUB_TOKEN", `github_pat_[A-Za-z0-9]{20,}_[A-Za-z0-9]{40,}`, 0.95],
-  ["GENERIC_API_KEY", `(api[_\\-]?key|secret|token)["' :=]{1,4}[A-Za-z0-9_\\-]{20,}`, 0.5],
+  ["GENERIC_API_KEY", `(api[_\\-]?key|secret|token)["' :=]{1,4}(?<value>[A-Za-z0-9_\\-]{20,})`, 0.5],
   // Stripe-style and Slack-style prefixed keys.
-  ["GENERIC_API_KEY", `${B}(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}`, 0.9],
-  ["GENERIC_API_KEY", `${B}xox[abprs]-[A-Za-z0-9\\-]{10,}`, 0.9],
-  ["GENERIC_API_KEY", `${B}Bearer\\s+[A-Za-z0-9._~+/=\\-]{20,}`, 0.6],
+  ["GENERIC_API_KEY", `${NOT_IN_WORD}(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}`, 0.9],
+  ["GENERIC_API_KEY", `${NOT_IN_WORD}xox[abprs]-[A-Za-z0-9\\-]{10,}`, 0.9],
+  ["GENERIC_API_KEY", `${B}Bearer\\s+(?<value>[A-Za-z0-9._~+/=\\-]{20,})`, 0.6],
   // header.payload.signature, base64url; header and payload are JSON objects.
-  ["JWT", `${B}eyJ[A-Za-z0-9_\\-]{8,}\\.eyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]*`, 0.9],
+  ["JWT", `${NOT_IN_WORD}eyJ[A-Za-z0-9_\\-]{8,}\\.eyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]*`, 0.9],
   // BEGIN line, plus body and END line when present (a truncated key still counts).
   [
     "PRIVATE_KEY",

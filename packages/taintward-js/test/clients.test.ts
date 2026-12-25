@@ -162,6 +162,45 @@ describe("protectOpenAI", () => {
     expect(JSON.parse(args)).toEqual({ to: address });
   });
 
+  it("chat: tool call arguments with an escaped < (Gemini, Ollama) are restored", async () => {
+    // Found with a real Gemini model: the tool got "\\u003cEMAIL_1\\u003e" as the address.
+    const args = '{"body":"hello","to":"\\u003cEMAIL_1\\u003e","n":12345678901234567890}';
+    const ask = [{ role: "user" as const, content: "Write hello to bo@example.com" }];
+    const client = openai([
+      { json: completion("", args) },
+      { sse: [
+        { data: chunk({ tool_calls: [{ index: 0, id: "t1", type: "function", function: { name: "send", arguments: args.slice(0, 30) } }] }) },
+        { data: chunk({ tool_calls: [{ index: 0, function: { arguments: args.slice(30) } }] }, "tool_calls") },
+      ] },
+    ], []);
+    const r = await client.chat.completions.create({ model: "gemini-test", messages: ask });
+    const want = '{"body":"hello","to":"bo@example.com","n":12345678901234567890}';
+    expect((r.choices[0]!.message.tool_calls![0] as any).function.arguments).toBe(want);
+    let got = "";
+    for await (const c of await client.chat.completions.create({ model: "gemini-test", stream: true, messages: ask })) {
+      got += c.choices[0]?.delta.tool_calls?.[0]?.function?.arguments ?? "";
+    }
+    expect(got).toBe(want);
+  });
+
+  it.each([true, false])("chat: JSON answers and arguments stay as written (a JSON answer was asked for: %s)", async (asked) => {
+    // In an answer that nobody asked to be JSON, "\\n" does not end a link: an
+    // app may show it as text. A program reads the other two.
+    const doc = '{"text":"See https://ok.example/\\n<EMAIL_1>","<EMAIL_1>":1.10,"id":12345678901234567890}';
+    const client = openai([{ json: completion(doc, doc) }], []);
+    const { message } = (await client.chat.completions.create({
+      model: "gpt-test",
+      messages: [{ role: "user", content: "I am bo@example.com" }],
+      ...(asked ? { response_format: { type: "json_object" } } : {}),
+    })).choices[0]!;
+    const want = doc.replaceAll("<EMAIL_1>", "bo@example.com");
+    expect((message.tool_calls![0] as any).function.arguments).toBe(want);
+    // The space ends the link before the next string.
+    expect(message.content).toBe(
+      asked ? want : '{ "text": "See https://ok.example/\\n<EMAIL_1>", "bo@example.com":1.10, "id":12345678901234567890}',
+    );
+  });
+
   it("embeddings: input is masked", async () => {
     const sent: any[] = [];
     const client = openai([{ json: { object: "list", model: "e", data: [{ object: "embedding", index: 0, embedding: [0.1] }], usage: { prompt_tokens: 1, total_tokens: 1 } } }], sent);
@@ -249,20 +288,6 @@ describe("protectAnthropic", () => {
     }
     expect(text).toBe(`Hi ${SSN} bye`);
     expect(atStop).toBe(text); // held text came out before its block stopped
-  });
-
-  it("the stream() helper gets the redacted request (so the SDK's own tracing does too)", async () => {
-    const raw = new Anthropic({ apiKey: "test", baseURL: "http://fake.local", fetch: fakeFetch([{ sse: anthropicEvents(["ok"]) }], []) as any });
-    const seen: any[] = [];
-    const real = raw.messages.stream.bind(raw.messages);
-    (raw.messages as any).stream = (body: any, opts: any) => {
-      seen.push(body);
-      return real(body, opts);
-    };
-    const client = protectAnthropic(raw, { onReport: () => {} });
-    await client.messages.stream({ model: "claude-test", max_tokens: 5, messages: [{ role: "user", content: ASK }] }).finalMessage();
-    expect(JSON.stringify(seen[0])).not.toContain(SSN);
-    expect(JSON.stringify(seen[0])).toContain("<SSN_1>");
   });
 
   it("the stream() helper: redacted request, restored text and final message", async () => {

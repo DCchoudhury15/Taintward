@@ -8,6 +8,7 @@
 // * after a title ("Dr. Anna Roth", "Frau Weber", "M. Dupont"),
 // * after a label ("Name: Anna Roth", "Nom : Dupont"),
 // * after a greeting at the start of a line ("Dear Anna,", "Hallo Jan!"),
+// * after "my name is" ("ich heiße", "je m'appelle", "me llamo"),
 // * alone on the line after a sign-off ("Best regards,\nAnna Roth").
 //
 // A name is one to four capitalized words (letters, hyphens and
@@ -91,6 +92,16 @@ const GREETED = new RegExp(
   "gmu",
 );
 
+// Not "I am ...": "I am Senior Engineer" has no name.
+const INTRODUCED = new RegExp(
+  "(?<!\\p{L})(?:" +
+    "(?:[Mm]y|[Hh]is|[Hh]er|[Tt]heir|(?:[Cc]ustomer|[Cc]lient|[Pp]atient|[Ee]mployee)['’]s)(?: full)? name(?: is|['’]s)" +
+    "|[Mm]ein Name ist|[Ii]ch hei(?:ß|ss)e|[Jj]e m['’]appelle|[Mm]on nom est|[Mm]e llamo|[Mm]i nombre es" +
+    "|[Mm]i chiamo|[Ii]l mio nome è|[Mm]ijn naam is|[Ii]k heet|[Jj]ag heter|[Mm]itt namn är" +
+    `)[ \\t]+(${NAME})`,
+  "gu",
+);
+
 const SIGNOFF =
   "(?:Best regards|Kind regards|Regards|Best wishes|Best|Thanks|Thank you|Many thanks|Cheers" +
   "|Sincerely|Yours sincerely|Yours truly|Mit freundlichen Grüßen|Viele Grüße|Beste Grüße|Gruß" +
@@ -112,7 +123,7 @@ function groupHits(re: RegExp, text: string): RawHit[] {
 
 const HINT = /\p{Lu}\p{Ll}/u;
 
-/** Person names with a title, label, greeting, sign-off or name key. */
+/** Person names with a title, label, greeting, introduction, sign-off or name key. */
 export function personName(text: string, key: string): RawHit[] {
   if (!HINT.test(text)) return [];
   return [
@@ -120,6 +131,7 @@ export function personName(text: string, key: string): RawHit[] {
     ...groupHits(TITLED, text),
     ...groupHits(LABELED, text),
     ...groupHits(GREETED, text),
+    ...groupHits(INTRODUCED, text),
     ...groupHits(SIGNED, text),
   ];
 }

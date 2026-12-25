@@ -6,6 +6,7 @@
 
 import { createHash } from "node:crypto";
 import { CONTEXT_RECOGNIZERS, quotedPair } from "./context.js";
+import { hit, readings, settle, valueAt, type Reading } from "./escapes.js";
 import { bareNumbers, jsonParts, looksLikeJson, place, quoted, valueKey, type Part } from "./jsondoc.js";
 import { normalizeForDetection, type Normalized } from "./normalize.js";
 import { EXACT_SECRET_TYPES, PATTERN_RECOGNIZERS, SECRET_TYPES, type RawHit } from "./patterns.js";
@@ -22,6 +23,11 @@ export interface Detection {
   sensitivity: Sensitivity;
   /** First 8 hex chars of sha256(value). Never the value itself. */
   fingerprint: string;
+  /**
+   * How often the text was decoded to read the value ("bob%40example.com",
+   * "Jos\\u00e9" in a log line), when it was. See escapes.ts.
+   */
+  level?: number | undefined;
 }
 
 export const THRESHOLD = 0.5;
@@ -223,18 +229,70 @@ export interface DetectOptions {
  *
  * A string that holds a JSON object or array is read key by key, each value
  * with its key as context (see jsondoc.ts), and the size limit is for each
- * value in it. The spans are still spans of `text`.
+ * value in it. The spans are still spans of `text`. Text with escapes in it
+ * (JSON in a log line, a URL, Markdown) is also read decoded (see escapes.ts).
  */
 export function detectText(text: string, opts: DetectOptions = {}): Detection[] {
   if (typeof text !== "string" || text.length === 0) return [];
   const key = opts.key ?? "";
   const threshold = opts.threshold ?? THRESHOLD;
+  if (!cache) return detectNow(text, key, threshold);
+  const id = `${threshold} ${key}\u0000${text}`;
+  let have = cache.get(id);
+  if (have === undefined) cache.set(id, (have = detectNow(text, key, threshold)));
+  return have;
+}
+
+let cache: Map<string, Detection[]> | undefined;
+
+/**
+ * Call `fn` (without waiting for anything), and look only once at a text that
+ * it reads several times.
+ * @internal
+ */
+export function withDetectionCache<T>(fn: () => T): T {
+  if (cache) return fn();
+  cache = new Map();
+  try {
+    return fn();
+  } finally {
+    cache = undefined;
+  }
+}
+
+function detectNow(text: string, key: string, threshold: number): Detection[] {
   if (looksLikeJson(text) && jsonText()) {
     const groups: SplitGroup[] = [];
     const doc = jsonParts(text, key, splitValues() ? groups : undefined);
     if (doc !== null) return detectParts(doc, groups, threshold);
   }
-  return detectValue(text, key, threshold);
+  return detectEscaped(text, key, threshold);
+}
+
+/** detectValue, and the parts of the value that have escapes in them also with those decoded. */
+function detectEscaped(text: string, key: string, threshold: number): Detection[] {
+  const found = detectValue(text, key, threshold);
+  const limit = maxChars();
+  if (!jsonText() || (limit > 0 && text.length > limit)) return found;
+  let read: Reading[];
+  try {
+    read = readings(text);
+    if (read.length === 0) return found;
+    const hits = found.map((d) => hit(d, text, null));
+    for (const r of read) {
+      for (const d of detectValue(r.text, key, threshold)) if (r.counts(d.start, d.end)) hits.push(hit(d, text, r));
+    }
+    if (hits.length === 0) return [];
+    return settle(text, hits, read).map(({ found: d, start, end, level, same }) => {
+      if (same && level === 0) return d;
+      const { fingerprint: old, level: _, ...rest } = d;
+      const real = same ? undefined : level > 0 ? valueAt(read, start, end, level)?.text : undefined;
+      const print = same ? old : fingerprint(real ?? text.slice(start, end));
+      return { ...rest, start, end, fingerprint: print, ...(level > 0 ? { level } : {}) };
+    });
+  } catch {
+    return wholeValue(text, UNSCANNED);
+  }
 }
 
 /** The detections of a JSON document, as spans of the document. */
@@ -242,9 +300,9 @@ function detectParts(doc: readonly Part[], groups: readonly SplitGroup[], thresh
   const memo = new Map<string, Detection[]>(); // every row of a table has the same keys
   const detect = (text: string, key: string) => {
     const id = key + "\u0000" + text;
-    let hit = memo.get(id);
-    if (hit === undefined) memo.set(id, (hit = detectValue(text, key, threshold)));
-    return hit;
+    let have = memo.get(id);
+    if (have === undefined) memo.set(id, (have = detectEscaped(text, key, threshold)));
+    return have;
   };
   const found = doc.map((p) => detect(p.text, p.key));
   for (const g of groups) {
@@ -319,20 +377,19 @@ export function leafText(v: unknown): string | null {
  * inherit the array's key. A value next to a label (`{field: "ssn", value:
  * ...}`) is read under its label.
  */
-export function collectLeaves(payload: unknown, key = "", out: Array<[string, string]> = [], depth = 0): Array<[string, string]> {
-  if (depth > 64) return out;
+export function collectLeaves(payload: unknown, key = "", out: Array<[string, string]> = []): Array<[string, string]> {
   if (Array.isArray(payload) || payload instanceof Set) {
-    for (const v of payload) collectLeaves(v, key, out, depth + 1);
+    for (const v of payload) collectLeaves(v, key, out);
   } else if (payload instanceof Map) {
     for (const [k, v] of payload) {
       const ks = leafText(k);
       if (ks) out.push([ks, key]);
-      collectLeaves(v, valueKey((name) => payload.get(name), ks ?? ""), out, depth + 1);
+      collectLeaves(v, valueKey((name) => payload.get(name), ks ?? ""), out);
     }
   } else if (isWalkableObject(payload)) {
     for (const [k, v] of Object.entries(payload)) {
       if (k) out.push([k, key]);
-      collectLeaves(v, valueKey((name) => (Object.hasOwn(payload, name) ? payload[name] : undefined), k), out, depth + 1);
+      collectLeaves(v, valueKey((name) => (Object.hasOwn(payload, name) ? payload[name] : undefined), k), out);
     }
   } else {
     const t = leafText(payload);
@@ -357,7 +414,7 @@ export function detectPayload(payload: unknown): Map<string, Detection[]> {
     const dets = detectText(text, { key });
     const prev = found.get(text);
     if (!prev) {
-      found.set(text, dets);
+      found.set(text, [...dets]);
     } else if (dets.length > 0) {
       const have = new Set(prev.map((d) => `${d.entityType}:${d.start}:${d.end}`));
       for (const d of dets) if (!have.has(`${d.entityType}:${d.start}:${d.end}`)) prev.push(d);

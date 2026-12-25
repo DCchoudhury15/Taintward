@@ -553,9 +553,9 @@
    "spans": [
     {
      "type": "GENERIC_API_KEY",
-     "start": 0,
+     "start": 8,
      "end": 32,
-     "fingerprint": "3369ccbc"
+     "fingerprint": "91e908a6"
     }
    ],
    "out_of_scope": []
@@ -564,9 +564,9 @@
    "spans": [
     {
      "type": "GENERIC_API_KEY",
-     "start": 0,
+     "start": 8,
      "end": 37,
-     "fingerprint": "86d26fde"
+     "fingerprint": "2813123a"
     }
    ],
    "out_of_scope": []
@@ -575,9 +575,9 @@
    "spans": [
     {
      "type": "GENERIC_API_KEY",
-     "start": 1,
+     "start": 10,
      "end": 34,
-     "fingerprint": "051faa1c"
+     "fingerprint": "a05b12eb"
     }
    ],
    "out_of_scope": []
@@ -623,9 +623,9 @@
    "spans": [
     {
      "type": "GENERIC_API_KEY",
-     "start": 15,
+     "start": 22,
      "end": 59,
-     "fingerprint": "7ffcda0b"
+     "fingerprint": "2f5bcf20"
     }
    ],
    "out_of_scope": []
@@ -1852,9 +1852,9 @@
    "spans": [
     {
      "type": "GENERIC_API_KEY",
-     "start": 0,
+     "start": 8,
      "end": 40,
-     "fingerprint": "1aee3482"
+     "fingerprint": "55eaf902"
     }
    ],
    "out_of_scope": []
@@ -2434,7 +2434,7 @@
      "type": "GENERIC_API_KEY",
      "start": 44,
      "end": 68,
-     "fingerprint": "b422e575"
+     "fingerprint": "383c8657"
     }
    ],
    "out_of_scope": []
@@ -2539,7 +2539,14 @@
    "out_of_scope": []
   },
   "ip-v4-in-word": {
-   "spans": [],
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 16,
+     "end": 27,
+     "fingerprint": "fec52565"
+    }
+   ],
    "out_of_scope": []
   },
   "ip-v4-url": {
@@ -3095,6 +3102,4995 @@
      "fingerprint": "50b61d35"
     }
    ],
+   "out_of_scope": []
+  },
+  "unclean-a-log-line-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 24,
+     "end": 35,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-log-line-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 24,
+     "end": 45,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-log-line-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 24,
+     "end": 43,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-log-line-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 24,
+     "end": 44,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-log-line-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 24,
+     "end": 51,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-log-line-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 24,
+     "end": 36,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-log-line-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 24,
+     "end": 38,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-after-a-tab-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 14,
+     "end": 25,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-after-a-tab-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 14,
+     "end": 35,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-after-a-tab-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 14,
+     "end": 33,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-after-a-tab-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 14,
+     "end": 34,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-after-a-tab-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 14,
+     "end": 41,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-after-a-tab-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 14,
+     "end": 26,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-after-a-tab-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 14,
+     "end": 28,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-code-block-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 38,
+     "end": 49,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-code-block-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 38,
+     "end": 59,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-code-block-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 38,
+     "end": 57,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-code-block-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 38,
+     "end": 58,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-code-block-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 38,
+     "end": 65,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-code-block-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 38,
+     "end": 50,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-code-block-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 38,
+     "end": 52,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-lines-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 28,
+     "end": 39,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-lines-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 28,
+     "end": 49,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-lines-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 28,
+     "end": 47,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-lines-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 28,
+     "end": 48,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-lines-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 28,
+     "end": 55,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-lines-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 28,
+     "end": 40,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-lines-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 28,
+     "end": 42,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-document-that-was-cut-off-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 27,
+     "end": 38,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-document-that-was-cut-off-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 27,
+     "end": 48,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-document-that-was-cut-off-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 27,
+     "end": 46,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-document-that-was-cut-off-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 27,
+     "end": 47,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-document-that-was-cut-off-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 27,
+     "end": 54,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-document-that-was-cut-off-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 27,
+     "end": 39,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-document-that-was-cut-off-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 27,
+     "end": 41,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-Python-dict-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 22,
+     "end": 33,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-Python-dict-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 22,
+     "end": 43,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-Python-dict-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 22,
+     "end": 41,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-Python-dict-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 22,
+     "end": 42,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-Python-dict-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 22,
+     "end": 49,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-Python-dict-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 22,
+     "end": 34,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-Python-dict-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 22,
+     "end": 36,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-in-JSON-in-a-log-line-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 22,
+     "end": 33,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-in-JSON-in-a-log-line-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 22,
+     "end": 43,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-in-JSON-in-a-log-line-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 22,
+     "end": 41,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-in-JSON-in-a-log-line-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 22,
+     "end": 42,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-in-JSON-in-a-log-line-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 22,
+     "end": 49,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-in-JSON-in-a-log-line-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 22,
+     "end": 34,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-JSON-in-JSON-in-a-log-line-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 22,
+     "end": 36,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-string-of-a-JSON-document-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 30,
+     "end": 41,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-string-of-a-JSON-document-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 30,
+     "end": 51,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-string-of-a-JSON-document-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 30,
+     "end": 49,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-string-of-a-JSON-document-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 30,
+     "end": 50,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-string-of-a-JSON-document-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 30,
+     "end": 57,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-string-of-a-JSON-document-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 30,
+     "end": 42,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-string-of-a-JSON-document-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 30,
+     "end": 44,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-typographic-quotes-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 23,
+     "end": 34,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-typographic-quotes-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 23,
+     "end": 44,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-typographic-quotes-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 23,
+     "end": 42,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-typographic-quotes-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 23,
+     "end": 43,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-typographic-quotes-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 23,
+     "end": 50,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-typographic-quotes-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 23,
+     "end": 35,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-typographic-quotes-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 23,
+     "end": 37,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-colour-codes-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 27,
+     "end": 38,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-colour-codes-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 27,
+     "end": 48,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-colour-codes-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 27,
+     "end": 46,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-colour-codes-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 27,
+     "end": 47,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-colour-codes-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 27,
+     "end": 54,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-colour-codes-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 27,
+     "end": 39,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-colour-codes-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 27,
+     "end": 41,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-Markdown-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 11,
+     "end": 24,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-Markdown-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 11,
+     "end": 34,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-Markdown-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-Markdown-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 11,
+     "end": 31,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-Markdown-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 11,
+     "end": 38,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-Markdown-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 11,
+     "end": 26,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-Markdown-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 11,
+     "end": 28,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-shell-command-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 9,
+     "end": 20,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-shell-command-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 9,
+     "end": 30,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-shell-command-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 9,
+     "end": 31,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-shell-command-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 9,
+     "end": 29,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-shell-command-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 9,
+     "end": 41,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-shell-command-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 9,
+     "end": 21,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-shell-command-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 9,
+     "end": 24,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-URL-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 18,
+     "end": 29,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-URL-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 18,
+     "end": 41,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-URL-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 18,
+     "end": 43,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-URL-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 18,
+     "end": 38,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-URL-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 18,
+     "end": 55,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-URL-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 18,
+     "end": 30,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-URL-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 18,
+     "end": 38,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-form-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 7,
+     "end": 18,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-form-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 7,
+     "end": 30,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-form-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 7,
+     "end": 26,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-form-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 7,
+     "end": 27,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-form-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 7,
+     "end": 34,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-form-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 7,
+     "end": 19,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-a-form-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 7,
+     "end": 25,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-HTML-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 10,
+     "end": 21,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-HTML-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 10,
+     "end": 31,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-HTML-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 29,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-HTML-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 10,
+     "end": 30,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-HTML-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 10,
+     "end": 37,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-HTML-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 10,
+     "end": 22,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-HTML-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 10,
+     "end": 24,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-0": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 15,
+     "end": 36,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-1": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 27,
+     "end": 48,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-2": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 28,
+     "end": 49,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-3": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 25,
+     "end": 46,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-4": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 12,
+     "end": 33,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-5": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 12,
+     "end": 33,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-6": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 7,
+     "end": 28,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-7": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 21,
+     "fingerprint": "89ca0bb1"
+    },
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 27,
+     "end": 42,
+     "fingerprint": "686b5e4c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-8": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 5,
+     "end": 26,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-9": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 5,
+     "end": 26,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-10": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 2,
+     "end": 23,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-11": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 2,
+     "end": 23,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-12": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 1,
+     "end": 22,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-13": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 5,
+     "end": 26,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-14": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 21,
+     "fingerprint": "89ca0bb1"
+    },
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 22,
+     "end": 37,
+     "fingerprint": "686b5e4c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-15": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 3,
+     "end": 24,
+     "fingerprint": "89ca0bb1"
+    },
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 25,
+     "end": 40,
+     "fingerprint": "686b5e4c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-16": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 7,
+     "end": 28,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-17": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 1,
+     "end": 22,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-18": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 1,
+     "end": 22,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-19": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 1,
+     "end": 22,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-20": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 8,
+     "end": 29,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-21": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 27,
+     "fingerprint": "a6df6442"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-22": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 19,
+     "fingerprint": "51a228e2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-23": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 18,
+     "fingerprint": "1c040f6b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-24": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 14,
+     "fingerprint": "3de132cd"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-25": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 42,
+     "fingerprint": "d8a4840e"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-email-in-26": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 48,
+     "fingerprint": "99f29749"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-email-0": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-1": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-2": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-3": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-4": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-5": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-6": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-7": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-8": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-9": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-10": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-11": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-no-email-12": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "unclean-backslash-0": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 11,
+     "end": 35,
+     "fingerprint": "799f1ae7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-1": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 21,
+     "end": 45,
+     "fingerprint": "799f1ae7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-2": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 18,
+     "end": 39,
+     "fingerprint": "8712af1b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-3": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 20,
+     "end": 41,
+     "fingerprint": "8712af1b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-4": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 25,
+     "end": 46,
+     "fingerprint": "8712af1b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-5": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 33,
+     "end": 54,
+     "fingerprint": "8712af1b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-6": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 25,
+     "end": 36,
+     "fingerprint": "3c78868b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-7": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 10,
+     "end": 24,
+     "fingerprint": "372b2d1d"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-8": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 19,
+     "end": 34,
+     "fingerprint": "372b2d1d"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-9": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 19,
+     "end": 34,
+     "fingerprint": "a1041fbb"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-10": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 18,
+     "end": 39,
+     "fingerprint": "8712af1b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-11": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 10,
+     "end": 21,
+     "fingerprint": "82402f0e"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-12": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 6,
+     "end": 33,
+     "fingerprint": "f9488bae"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-backslash-13": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 39,
+     "end": 69,
+     "fingerprint": "1a2b6adc"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-secret-0": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 6,
+     "end": 30,
+     "fingerprint": "07f1bf51"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-secret-1": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 8,
+     "end": 32,
+     "fingerprint": "07f1bf51"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-secret-2": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 10,
+     "end": 34,
+     "fingerprint": "07f1bf51"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-secret-3": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 16,
+     "end": 40,
+     "fingerprint": "07f1bf51"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-secret-4": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 15,
+     "end": 39,
+     "fingerprint": "07f1bf51"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-secret-5": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 22,
+     "end": 46,
+     "fingerprint": "07f1bf51"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-secret-6": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 24,
+     "end": 48,
+     "fingerprint": "07f1bf51"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-secret-7": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 16,
+     "end": 27,
+     "fingerprint": "3c78868b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-secret-8": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 12,
+     "end": 26,
+     "fingerprint": "f74be2d3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-0-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 3,
+     "end": 14,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-0-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 3,
+     "end": 24,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-0-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 3,
+     "end": 22,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-0-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 3,
+     "end": 23,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-0-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 3,
+     "end": 30,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-0-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 3,
+     "end": 15,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-0-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 3,
+     "end": 17,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-1-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 3,
+     "end": 14,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-1-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 3,
+     "end": 24,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-1-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 3,
+     "end": 22,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-1-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 3,
+     "end": 23,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-1-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 3,
+     "end": 30,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-1-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 3,
+     "end": 15,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-1-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 3,
+     "end": 17,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-2-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 4,
+     "end": 15,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-2-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 4,
+     "end": 25,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-2-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 4,
+     "end": 23,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-2-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 4,
+     "end": 24,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-2-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 4,
+     "end": 31,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-2-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 4,
+     "end": 16,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-2-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 18,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-3-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 6,
+     "end": 17,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-3-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 6,
+     "end": 27,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-3-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 6,
+     "end": 25,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-3-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 6,
+     "end": 26,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-3-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 6,
+     "end": 33,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-3-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 6,
+     "end": 18,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-no-spaces-3-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 6,
+     "end": 20,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 5,
+     "end": 16,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 26,
+     "fingerprint": "b0c61140"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 5,
+     "end": 25,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 5,
+     "end": 32,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 5,
+     "end": 17,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 19,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-stripe": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 5,
+     "end": 37,
+     "fingerprint": "78a08441"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-slack": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 5,
+     "end": 31,
+     "fingerprint": "9787577e"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-0-jwt": {
+   "spans": [
+    {
+     "type": "JWT",
+     "start": 5,
+     "end": 67,
+     "fingerprint": "383fa417"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 0,
+     "end": 11,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 21,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 0,
+     "end": 19,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 0,
+     "end": 20,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 0,
+     "end": 27,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 0,
+     "end": 12,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 0,
+     "end": 14,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-stripe": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 0,
+     "end": 32,
+     "fingerprint": "78a08441"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-slack": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 0,
+     "end": 26,
+     "fingerprint": "9787577e"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-1-jwt": {
+   "spans": [
+    {
+     "type": "JWT",
+     "start": 0,
+     "end": 68,
+     "fingerprint": "0a37d736"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 1,
+     "end": 12,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 1,
+     "end": 22,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 1,
+     "end": 20,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 1,
+     "end": 21,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 1,
+     "end": 28,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 1,
+     "end": 13,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 1,
+     "end": 15,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-stripe": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 1,
+     "end": 33,
+     "fingerprint": "78a08441"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-slack": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 1,
+     "end": 27,
+     "fingerprint": "9787577e"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-2-jwt": {
+   "spans": [
+    {
+     "type": "JWT",
+     "start": 1,
+     "end": 64,
+     "fingerprint": "3265da05"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 2,
+     "end": 13,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 0,
+     "end": 23,
+     "fingerprint": "99b8f4c9"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 2,
+     "end": 21,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 2,
+     "end": 22,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 2,
+     "end": 29,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 2,
+     "end": 14,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 2,
+     "end": 16,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-stripe": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 2,
+     "end": 34,
+     "fingerprint": "78a08441"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-slack": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 2,
+     "end": 28,
+     "fingerprint": "9787577e"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-3-jwt": {
+   "spans": [
+    {
+     "type": "JWT",
+     "start": 2,
+     "end": 66,
+     "fingerprint": "902390f2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 2,
+     "end": 13,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 2,
+     "end": 23,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 2,
+     "end": 21,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 2,
+     "end": 22,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 2,
+     "end": 29,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 2,
+     "end": 14,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 2,
+     "end": 16,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-stripe": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 2,
+     "end": 34,
+     "fingerprint": "78a08441"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-slack": {
+   "spans": [
+    {
+     "type": "GENERIC_API_KEY",
+     "start": 2,
+     "end": 28,
+     "fingerprint": "9787577e"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-underscore-4-jwt": {
+   "spans": [
+    {
+     "type": "JWT",
+     "start": 2,
+     "end": 66,
+     "fingerprint": "47518adc"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-0-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 11,
+     "end": 22,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-0-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 11,
+     "end": 32,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-0-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-0-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 11,
+     "end": 31,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-0-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 11,
+     "end": 38,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-0-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 11,
+     "end": 23,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-0-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 11,
+     "end": 25,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-1-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 17,
+     "end": 28,
+     "fingerprint": "432fd09f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-1-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 17,
+     "end": 38,
+     "fingerprint": "89ca0bb1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-1-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 17,
+     "end": 36,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-1-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 17,
+     "end": 37,
+     "fingerprint": "1a5d44a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-1-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 17,
+     "end": 44,
+     "fingerprint": "7f377fd5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-1-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 17,
+     "end": 29,
+     "fingerprint": "0c25434b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-1-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 17,
+     "end": 31,
+     "fingerprint": "460ba65f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-2-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 7,
+     "end": 19,
+     "fingerprint": "28d87602"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-2-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 7,
+     "end": 29,
+     "fingerprint": "f3a63334"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-2-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 7,
+     "end": 27,
+     "fingerprint": "3d75045b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-2-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 7,
+     "end": 28,
+     "fingerprint": "d13745fc"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-2-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 7,
+     "end": 35,
+     "fingerprint": "5cbf09a1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-2-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 7,
+     "end": 20,
+     "fingerprint": "5ae003da"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-2-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 7,
+     "end": 22,
+     "fingerprint": "5cfd8a90"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-3-ssn": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 7,
+     "end": 19,
+     "fingerprint": "91fcdf41"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-3-email": {
+   "spans": [
+    {
+     "type": "EMAIL_ADDRESS",
+     "start": 7,
+     "end": 29,
+     "fingerprint": "2716f283"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-3-card": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 7,
+     "end": 27,
+     "fingerprint": "91ab475c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-3-aws": {
+   "spans": [
+    {
+     "type": "AWS_ACCESS_KEY",
+     "start": 7,
+     "end": 28,
+     "fingerprint": "c3880125"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-3-iban": {
+   "spans": [
+    {
+     "type": "IBAN_CODE",
+     "start": 7,
+     "end": 35,
+     "fingerprint": "94253f49"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-3-ip": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 7,
+     "end": 20,
+     "fingerprint": "349d73bf"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-hidden-3-phone": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 7,
+     "end": 22,
+     "fingerprint": "a7140036"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-dash": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 4,
+     "end": 15,
+     "fingerprint": "3f31675a"
+    },
+    {
+     "type": "ID_NUMBER",
+     "start": 20,
+     "end": 32,
+     "fingerprint": "2aac996f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "unclean-arabic": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 4,
+     "end": 15,
+     "fingerprint": "4b9944a2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-0": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-1": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-2": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-3": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-4": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-5": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 25,
+     "fingerprint": "1e9804de"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-6": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "2bde97b3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-7": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-8": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-9": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-10": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 25,
+     "fingerprint": "fd344c5e"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-11": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 25,
+     "fingerprint": "d124033b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-12": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 26,
+     "fingerprint": "93e9f118"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-13": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-14": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "43685996"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-15": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 26,
+     "fingerprint": "694b41c1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-16": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "3dbbf6fd"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-17": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "a7a3d719"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-18": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    },
+    {
+     "type": "US_SSN",
+     "start": 21,
+     "end": 32,
+     "fingerprint": "41160260"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-0-19": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "f77d958f"
+    },
+    {
+     "type": "IP_ADDRESS",
+     "start": 21,
+     "end": 29,
+     "fingerprint": "8e099943"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-0": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 18,
+     "fingerprint": "26c9ac89"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-1": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 18,
+     "fingerprint": "26c9ac89"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-2": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 18,
+     "fingerprint": "26c9ac89"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-3": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "fe50a8aa"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-4": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "f0714c91"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-5": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "d05245af"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-6": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "d38f2e05"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-7": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "dacede55"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-8": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 18,
+     "fingerprint": "26c9ac89"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-9": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 18,
+     "fingerprint": "26c9ac89"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-10": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "14bb8840"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-11": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "dc0b6c12"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-12": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "89b939c6"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-13": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 18,
+     "fingerprint": "26c9ac89"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-14": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "07d66649"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-15": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "c68d37bd"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-16": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "c3c45ed6"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-17": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "029b2beb"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-18": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 25,
+     "fingerprint": "c039f9ab"
+    },
+    {
+     "type": "US_SSN",
+     "start": 19,
+     "end": 30,
+     "fingerprint": "41160260"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-1-19": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 27,
+     "fingerprint": "52f2ca6a"
+    },
+    {
+     "type": "IP_ADDRESS",
+     "start": 19,
+     "end": 27,
+     "fingerprint": "8e099943"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-0": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-1": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-2": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-3": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-4": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-5": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-6": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "7c31eda4"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-7": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-8": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-9": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-10": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-11": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-12": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-13": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-14": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "d4ac2495"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-15": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 26,
+     "fingerprint": "e0ab148d"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-16": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "f9406ec0"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-17": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 23,
+     "fingerprint": "4543ef3e"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-18": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    },
+    {
+     "type": "US_SSN",
+     "start": 21,
+     "end": 32,
+     "fingerprint": "41160260"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-2-19": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 20,
+     "fingerprint": "138a70a7"
+    },
+    {
+     "type": "IP_ADDRESS",
+     "start": 21,
+     "end": 29,
+     "fingerprint": "8e099943"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-0": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-1": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-2": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-3": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-4": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-5": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-6": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "6051069b"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-7": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-8": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-9": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-10": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-11": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-12": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-13": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-14": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "c20b7a9d"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-15": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 27,
+     "fingerprint": "11ad9e0c"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-16": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "a6db7503"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-17": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 24,
+     "fingerprint": "08108c79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-18": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    },
+    {
+     "type": "US_SSN",
+     "start": 22,
+     "end": 33,
+     "fingerprint": "41160260"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-3-19": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 21,
+     "fingerprint": "8326724c"
+    },
+    {
+     "type": "IP_ADDRESS",
+     "start": 22,
+     "end": 30,
+     "fingerprint": "8e099943"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-0": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-1": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-2": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-3": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-4": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-5": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 27,
+     "fingerprint": "b8854070"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-6": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 25,
+     "fingerprint": "0c9eeee8"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-7": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-8": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-9": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-10": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 27,
+     "fingerprint": "07c61adc"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-11": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 27,
+     "fingerprint": "cc1936db"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-12": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 28,
+     "fingerprint": "6120e6c4"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-13": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-14": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 25,
+     "fingerprint": "d0ab9363"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-15": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 28,
+     "fingerprint": "7662d604"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-16": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 25,
+     "fingerprint": "935dc8aa"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-17": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 25,
+     "fingerprint": "fee7bfa2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-18": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    },
+    {
+     "type": "US_SSN",
+     "start": 23,
+     "end": 34,
+     "fingerprint": "41160260"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-phone-4-19": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 5,
+     "end": 22,
+     "fingerprint": "de457682"
+    },
+    {
+     "type": "IP_ADDRESS",
+     "start": 23,
+     "end": 31,
+     "fingerprint": "8e099943"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-0": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 35,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-1": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 35,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-2": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 26,
+     "end": 45,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-3": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-4": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 35,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-5": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 29,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-6": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 8,
+     "end": 27,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-7": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-8": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 13,
+     "end": 32,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-9": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 35,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-10": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 29,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-11": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 29,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-12": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-13": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 12,
+     "end": 31,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-14": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 9,
+     "end": 28,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-15": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-16": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 9,
+     "end": 28,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-17": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-18": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 5,
+     "end": 16,
+     "fingerprint": "41160260"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 17,
+     "end": 36,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-0-19": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 5,
+     "end": 13,
+     "fingerprint": "8e099943"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 14,
+     "end": 33,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-0": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 35,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-1": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 35,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-2": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 26,
+     "end": 45,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-3": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-4": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 35,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-5": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 29,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-6": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 8,
+     "end": 27,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-7": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-8": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 13,
+     "end": 32,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-9": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 35,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-10": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 29,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-11": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 29,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-12": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-13": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 12,
+     "end": 31,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-14": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 9,
+     "end": 28,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-15": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-16": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 9,
+     "end": 28,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-17": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 30,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-18": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 5,
+     "end": 16,
+     "fingerprint": "41160260"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 17,
+     "end": 36,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-1-19": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 5,
+     "end": 13,
+     "fingerprint": "8e099943"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 14,
+     "end": 33,
+     "fingerprint": "b3f846b2"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-0": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 33,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-1": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 33,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-2": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 26,
+     "end": 43,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-3": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 28,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-4": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 33,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-5": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 27,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-6": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 8,
+     "end": 25,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-7": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 28,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-8": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 13,
+     "end": 30,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-9": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 16,
+     "end": 33,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-10": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 27,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-11": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 10,
+     "end": 27,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-12": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 28,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-13": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 12,
+     "end": 29,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-14": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 9,
+     "end": 26,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-15": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 28,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-16": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 9,
+     "end": 26,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-17": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 11,
+     "end": 28,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-18": {
+   "spans": [
+    {
+     "type": "US_SSN",
+     "start": 5,
+     "end": 16,
+     "fingerprint": "41160260"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 12,
+     "end": 28,
+     "fingerprint": "5fa16746"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 17,
+     "end": 34,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-card-2-19": {
+   "spans": [
+    {
+     "type": "IP_ADDRESS",
+     "start": 5,
+     "end": 13,
+     "fingerprint": "8e099943"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 14,
+     "end": 31,
+     "fingerprint": "82ef2fc3"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-local-0-0": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 14,
+     "fingerprint": "49f9c705"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-local-0-1": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 17,
+     "fingerprint": "79852164"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-local-0-2": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 14,
+     "fingerprint": "49f9c705"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-local-1-0": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 17,
+     "fingerprint": "17ecf2f5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-local-1-1": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 17,
+     "fingerprint": "17ecf2f5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-local-1-2": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 17,
+     "fingerprint": "17ecf2f5"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-local-2-0": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 16,
+     "fingerprint": "dfa59081"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-local-2-1": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 16,
+     "fingerprint": "dfa59081"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-local-2-2": {
+   "spans": [
+    {
+     "type": "PHONE_NUMBER",
+     "start": 4,
+     "end": 16,
+     "fingerprint": "dfa59081"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-table-0": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 0,
+     "end": 19,
+     "fingerprint": "89886ca7"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 80,
+     "end": 99,
+     "fingerprint": "c7ce1285"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 180,
+     "end": 199,
+     "fingerprint": "4a2582e1"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-table-1": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 160,
+     "end": 179,
+     "fingerprint": "fb09465d"
+    },
+    {
+     "type": "CREDIT_CARD",
+     "start": 280,
+     "end": 299,
+     "fingerprint": "940ce6af"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-table-2": {
+   "spans": [
+    {
+     "type": "CREDIT_CARD",
+     "start": 4,
+     "end": 23,
+     "fingerprint": "6a7e0e79"
+    }
+   ],
+   "out_of_scope": []
+  },
+  "side-plus-0": {
+   "spans": [],
+   "out_of_scope": []
+  },
+  "side-plus-1": {
+   "spans": [],
    "out_of_scope": []
   }
  }
