@@ -106,5 +106,6 @@ if (scene) scene.onStep = dt => {
   for (const b of spots) { const r = S.box(b.dataset.n); b.style.cssText = `width:${r.w.toFixed(0)}px;height:${r.h.toFixed(0)}px;transform:translate(${r.x.toFixed(0)}px,${(r.y + scrollY).toFixed(0)}px)`; }
 };
 write(); send('model'); tab('py'); pages(); place(); size(); document.documentElement.classList.add('ready');
+removeEventListener('click', early); early.on?.isConnected && early.on.click();   // a click that came before all this was ready
 if (scene) ['model', 'api', 'db'].forEach((k, i) => setTimeout(() => S.prepare(k), 1300 + i * 700));
 Object.assign(window, { __st: st, __scene: S, __press: press, __game: game, __here: () => here });
