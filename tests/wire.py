@@ -11,6 +11,8 @@ the placeholders that it was sent."""
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 import socket
@@ -73,7 +75,11 @@ class Wire:
         def reply(request, body: bytes):
             text = body.decode("utf-8", "replace")
             self.sent.append((str(request.url), text))
-            kind, content = self.answer(str(request.url), json.loads(text) if text[:1] == "{" else {})
+            data = json.loads(text) if text[:1] == "{" else {}
+            if "enerateContent" in str(request.url) and not _signed(data):
+                return hx.Response(400, json={"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": (
+                    "Function call is missing a thought_signature in functionCall parts.")}}, request=request)
+            kind, content = self.answer(str(request.url), data)
             return hx.Response(200, headers={"content-type": kind}, content=content, request=request)
 
         def handle(_self, request):
@@ -296,13 +302,27 @@ def _messages(body: dict, say: Any, stream: bool) -> Any:
     return [_event(e, e["type"]) for e in events]
 
 
+def _signature(call: dict) -> str:
+    text = json.dumps([call["name"], call.get("args")], sort_keys=True)
+    return base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()
+
+
+def _signed(body: dict) -> bool:
+    """Gemini signs its function calls, and refuses a request that sends one
+    back without the signature. (This one also looks at the arguments: they
+    have to be what the model wrote.)"""
+    return all((p.get("thoughtSignature") or "").replace("-", "+").replace("_", "/") == _signature(p["functionCall"])
+               for c in body.get("contents") or [] for p in c.get("parts") or [] if "functionCall" in p)
+
+
 def _gemini(body: dict, say: Any, stream: bool) -> Any:
     def answer(part: dict, finish: str | None = "STOP") -> dict:
         return {"candidates": [{"content": {"role": "model", "parts": [part]}, "index": 0,
                                 **({"finishReason": finish} if finish else {})}],
                 "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2}}
     if not isinstance(say, str):
-        whole = answer({"functionCall": {"name": say[0], "args": say[1]}})
+        call = {"name": say[0], "args": say[1]}
+        whole = answer({"functionCall": call, "thoughtSignature": _signature(call)})
         return [_event(whole)] if stream else whole
     if not stream:
         return answer({"text": say})

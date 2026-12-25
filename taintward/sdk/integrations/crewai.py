@@ -160,6 +160,39 @@ class _Files:
         return out
 
 
+class _SignedCalls:
+    """Gemini's own function call objects in the messages of one request. They
+    are signed, and Gemini refuses a call without its signature, so CrewAI
+    sends the objects back. The request code gets their arguments, and what it
+    returns is put into copies of the objects."""
+
+    FIELD, OPENED = "raw_tool_call_parts", "signed_calls"
+
+    def __init__(self) -> None:
+        self._parts: list[list] = []
+
+    def open(self, message: Any) -> Any:
+        parts = message.get(self.FIELD) if isinstance(message, Mapping) else None
+        if not parts or not all(getattr(p, "function_call", None) for p in parts):
+            return message
+        self._parts.append(parts)
+        return {**{k: v for k, v in message.items() if k != self.FIELD},
+                self.OPENED: [{"arguments": p.function_call.args, "text": p.text} for p in parts]}
+
+    def close(self, messages: list) -> list:
+        """``messages`` (the ones from ``open``, in the same order) with the
+        objects again."""
+        opened = iter(self._parts)
+        return [{**{k: v for k, v in m.items() if k != self.OPENED},
+                 self.FIELD: [self._part(p, read) for p, read in zip(next(opened), m[self.OPENED])]}
+                if isinstance(m, Mapping) and self.OPENED in m else m for m in messages]
+
+    @staticmethod
+    def _part(part: Any, read: dict) -> Any:
+        call = part.function_call.model_copy(update={"args": read.get("arguments")})
+        return part.model_copy(update={"function_call": call, "text": read.get("text")})
+
+
 def _guarded(fn: Callable, pmap: Any) -> Callable:
     """A function that CrewAI runs inside ``call``."""
     @functools.wraps(fn)
@@ -218,16 +251,16 @@ class _Request:
     @contextlib.contextmanager
     def open(self) -> Iterator[_Request]:
         prompt = isinstance(self.messages, str)
-        files = _Files()
+        files, calls = _Files(), _SignedCalls()
         texts = self._settings.texts
         request = {"model": str(getattr(self.llm, "model", "")), **texts,
                    "messages": [{"role": "user", "content": self.messages}] if prompt
-                   else [files.open(m) for m in self.messages]}
+                   else [calls.open(files.open(m)) for m in self.messages]}
         with self._active(), _guard_request(
                 "openai.chat", FRAMEWORK, (*texts, "messages"), request, self._ward, framework=FRAMEWORK,
                 counts=self._counts, history=self._history) as call:
             fields = call.kwargs if self._counts else _send_fields("openai.chat", call, self._ward)
-            sent = files.close(fields["messages"])
+            sent = files.close(calls.close(fields["messages"]))
             self.messages = sent[0]["content"] if prompt and len(sent) == 1 else sent
             self._settings.apply(call.kwargs)
             self._use(self._settings.llm)
