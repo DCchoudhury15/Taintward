@@ -60,7 +60,7 @@ set `exporter.endpoint`:
 kubectl create namespace taintward
 
 helm install taintward oci://ghcr.io/dcchoudhury15/taintward/charts/taintward \
-  --version 0.4.2 -n taintward \
+  --version 0.4.3 -n taintward \
   --set exporter.endpoint=my-backend.observability.svc:4317
 ```
 
@@ -122,7 +122,7 @@ they claim.
 The Rego policy is in a ConfigMap. To use your own file:
 
 ```bash
-helm upgrade taintward oci://ghcr.io/dcchoudhury15/taintward/charts/taintward --version 0.4.2 -n taintward --reuse-values \
+helm upgrade taintward oci://ghcr.io/dcchoudhury15/taintward/charts/taintward --version 0.4.3 -n taintward --reuse-values \
   --set-file collector.policy.rego=my-policy.rego
 ```
 
@@ -189,7 +189,7 @@ gateway:
 and turn the gateway on:
 
 ```bash
-helm upgrade taintward oci://ghcr.io/dcchoudhury15/taintward/charts/taintward --version 0.4.2 -n taintward --reuse-values \
+helm upgrade taintward oci://ghcr.io/dcchoudhury15/taintward/charts/taintward --version 0.4.3 -n taintward --reuse-values \
   -f gateway-values.yaml \
   --set gateway.enabled=true \
   --set gateway.existingSecret=taintward-keys \
@@ -223,7 +223,7 @@ token per app or person with `taintward-control new-token`, and put only the
 hashes in the values:
 
 ```bash
-helm upgrade taintward oci://ghcr.io/dcchoudhury15/taintward/charts/taintward --version 0.4.2 -n taintward --reuse-values \
+helm upgrade taintward oci://ghcr.io/dcchoudhury15/taintward/charts/taintward --version 0.4.3 -n taintward --reuse-values \
   -f control-values.yaml      # controlPlane.enabled, controlPlane.tenants
 ```
 

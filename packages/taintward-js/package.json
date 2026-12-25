@@ -1,6 +1,6 @@
 {
   "name": "taintward",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Keep PII and secrets out of LLM calls: placeholders for the model, real values back for your code. Vercel AI SDK middleware, OpenAI and Anthropic clients.",
   "license": "Apache-2.0",
   "author": "Divyanshu Choudhury",

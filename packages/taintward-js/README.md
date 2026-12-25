@@ -84,7 +84,7 @@ To use a change that is not released yet, build it from the repo:
 ```bash
 git clone https://github.com/DCchoudhury15/Taintward
 cd Taintward/packages/taintward-js
-npm ci && npm run build && npm pack      # then: npm install ./taintward-0.1.0.tgz
+npm ci && npm run build && npm pack      # then: npm install ./taintward-0.1.1.tgz
 ```
 
 Needs Node 20 or newer and `ai` 7 (`@ai-sdk/provider` 4).

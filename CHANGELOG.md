@@ -1,5 +1,117 @@
 # Changelog
 
+## 0.4.3
+
+With this version comes 0.1.1 of the npm package. Most of these problems were
+found with a real model (Gemini) and with tests that read every request a
+framework sends. Update if you use the model side of Taintward.
+
+### Security
+
+**Private values that went to the model provider as they are**
+
+- Messages, system prompts, batch requests, moderation and embedding inputs
+  given as a generator, a `map` or another iterable (OpenAI and Anthropic
+  clients, every version so far), and such arguments of a protected tool.
+- CrewAI: before each step a crew sends its messages to the provider to count
+  the tokens, and that request was not redacted. Tasks with `output_json` used
+  a client of their own, and results of functions that CrewAI runs inside a
+  call were not redacted either. `@tool` functions called through native
+  function calling went around the gate of the tool.
+- Pydantic AI: the `instructions` of an agent, text files, token counting,
+  summaries and batches.
+- LangChain: `generate`, token counting, and arguments of a tool call that only
+  their key gives away. LlamaIndex: structured answers, thinking, citations and
+  titles. Google ADK: code and its output, transcripts, text files and labels.
+- LiteLLM: only `messages` of a chat was redacted. Now also `responses`,
+  `text_completion`, `anthropic_messages`, `rerank`, `moderation`, speech,
+  images, token counts and batch files. The same for the guardrail of the
+  proxy: `/v1/responses`, the `system` prompt of `/v1/messages`,
+  `/v1/completions`, Gemini's own API, embeddings, moderations, speech and
+  rerank.
+- The id of the end user (`user`, `safety_identifier`, `prompt_cache_key`,
+  metadata) next to embeddings, moderations, batches and conversations, text in
+  the settings of a framework's model, and known fields inside `extra_body`.
+- What OpenAI keeps: `conversations.create`, their items and updates.
+- A value that is already known, with letters right next to it, such as a name
+  in "Anna Müllers Auto".
+- TypeScript: values nested 64 or more levels deep, and numbers that only their
+  key gives away in fields that Taintward does not know. In the AI SDK
+  middleware: text files, file names, document titles, reasons of a denial,
+  files in tool results, `providerOptions` and settings of the call.
+- TypeScript: with the Anthropic SDK's own tracing in content mode, the real
+  values of a streamed answer were written to its spans.
+
+**The value of another person in an answer**
+
+- A model can know placeholders that a request does not show: from its hidden
+  reasoning, or from messages that the app has left out. When an app left out
+  old messages, went on with a conversation in a later run, or sent only the ids
+  of earlier OpenAI items, `<EMAIL_1>` could mean one person to the model and
+  another one to Taintward. In a test with random conversations, 61 of 250 went
+  wrong with encrypted OpenAI reasoning and 43 of 250 with Claude's thinking;
+  now none does. Both SDKs and all frameworks had this. It was the same for
+  conversations that the provider keeps (`previous_response_id`,
+  `conversation`, message threads, `previous_interaction_id`).
+
+**Values that detection missed**
+
+- One text with half an emoji (a lone surrogate) switched name detection off
+  for the whole process.
+- Values right after a terminal colour code, next to Chinese, Japanese, Korean
+  or Thai letters, next to an underscore, with invisible characters or
+  typographic dashes in them, or behind an escaped line break.
+- A card or phone number next to another number, and emails in URLs, paths and
+  file names.
+
+**Links**
+
+- More ways to write a link around a placeholder are known now, so that a planted
+  link cannot carry a real value out: `https:\\host`, IP addresses without a
+  scheme, very long links, non-Latin domains, and addresses that a value itself
+  is a part of.
+
+### Added
+
+- A conversation keeps its placeholders when it goes on in the same process,
+  also in a later `run()` and without a vault. In the AI SDK middleware this
+  works on every server.
+- `restore_json` / `restoreJson` for JSON that a program reads.
+- `responses.compact`, background answers and the conversations that OpenAI
+  keeps give the real values back.
+- TypeScript: names after "my name is", in seven languages.
+- Spans of token counts, moderations and other calls have their own operation
+  name instead of `chat`.
+- The [placeholder test](https://dcchoudhury15.github.io/Taintward/placeholders-eval/)
+  runs with Gemini, too: 47 of 47 tasks right, and no value that Taintward found
+  was sent.
+
+### Fixed
+
+- Conversations with thinking blocks were refused (400) by the newest Claude
+  models, because an earlier message was not sent the same way again. The same
+  for conversations with a summary, message threads, and the tool runner of the
+  current Anthropic SDK.
+- CrewAI with Gemini: the request after a tool call was refused (400), because
+  the signature of the call was lost.
+- CrewAI: native tool calls reached the tools with placeholders, and crews with
+  input files failed.
+- Every streamed run of the OpenAI Agents SDK kept its placeholders, and so did
+  other streams read through `with_raw_response`, citations and results of the
+  provider's own tools in a stream, LangChain's structured output, and streamed
+  Interactions answers in Google ADK.
+- JSON stays as the model wrote it. Before, `1.10` could become `1.1`, a value
+  with a quote in it could break JSON inside a longer answer, and an internal
+  tool could get JSON that is not valid.
+- Fewer harmless texts are taken for a link: 3% of the lines with a placeholder
+  in a set of real docs and code stay blocked, 9% before.
+- `(ask PERSON_1)` and `[Agent]: Hello <PERSON_1>` are restored.
+
+### Changed
+
+- A request that Taintward cannot read (TypeScript: bytes, a form, a stream) is
+  refused with a `TypeError`, and one that contains itself with a `RangeError`.
+
 ## 0.4.2
 
 ### Security

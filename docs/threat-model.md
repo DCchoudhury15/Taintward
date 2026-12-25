@@ -11,7 +11,7 @@ claim points to the code that does it and the test that checks it. Where a
 protection is missing or weaker than it may look, it is listed under
 [Gaps](#gaps) at the end, so nothing here is a promise the code does not keep.
 
-Version: 0.4.2. Last updated 2026-12-24.
+Version: 0.4.3. Last updated 2026-12-26.
 
 ## What Taintward is, in one paragraph
 
