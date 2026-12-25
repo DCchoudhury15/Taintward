@@ -31,11 +31,28 @@ T.ShaderChunk.lights_fragment_begin = T.ShaderChunk.lights_fragment_begin.replac
 export const PACK = 'gl_FragColor.rgb /= 1. + max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));', OPEN = 'vec3 open_(vec3 c){ return c / max(.02, 1. - max(c.r, max(c.g, c.b))); }\n';
 T.ShaderChunk.dithering_fragment += `\n#ifndef PLAIN\n${PACK}\n#endif`;
 
+// The light of a small scene for all others: what PMREMGenerator.fromScene does, but in steps, because all at once it holds up the page.
+export async function lightOf(R, e, blur) {
+  const p = new T.PMREMGenerator(R), rest = () => new Promise(r => setTimeout(r)); p._setSize(256); const t = p._allocateTargets(); t.depthBuffer = true;
+  await prepare(R, e, new T.PerspectiveCamera(), t); await quiet(R); p._sceneToCubeUV(e, .1, 100, t); await rest(); p._blur(t, 0, 0, blur); await rest(); p._applyPMREM(t); p._cleanup(t); p.dispose(); return t.texture;
+}
+// The graphics chip gets the programs for all surfaces of a scene ready, one kind after the other, and the page is free in between.
+async function prepare(R, scene, cam, to, part = scene) {
+  const all = [], seen = new Set(), list = []; let t = performance.now();
+  part.traverse(o => { if (!o.material) return; const k = [[o.material].flat().map(m => m.uuid), o.isInstancedMesh, !!o.instanceColor, o.receiveShadow, Object.keys(o.geometry.attributes)].join(); if (!seen.has(k)) { seen.add(k); list.push(o); } });
+  for (const o of list) { R.setRenderTarget(to); all.push(R.compileAsync(o, cam, scene)); R.setRenderTarget(null); if (performance.now() - t > 8) { await new Promise(r => setTimeout(r)); t = performance.now(); } }
+  return Promise.all(all);
+}
+// Waits until the graphics chip has done all it was asked for so far. The page is free meanwhile; a direct question would make it stand still.
+async function quiet(R) {
+  const g = R.getContext(); if (!g.fenceSync) return; const s = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0); g.flush();
+  for (let i = 0; i < 120 && !g.isContextLost() && g.getSyncParameter(s, g.SYNC_STATUS) !== g.SIGNALED; i++) await new Promise(r => setTimeout(r, 8)); g.deleteSync(s);
+}
 // Light boxes around the scene: [width, height, x, y, z, colour, strength]
-export function studio(R, bg, boxes, blur = .02) {
+export async function studio(R, bg, boxes, blur = .02) {
   const e = new T.Scene(); e.background = new T.Color(bg);
   for (const [w, h, x, y, z, c, i] of boxes) { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(i), side: T.DoubleSide })); m.material.defines = { PLAIN: 1 }; m.position.set(x, y, z); m.lookAt(0, 0, 0); e.add(m); }
-  const p = new T.PMREMGenerator(R), t = p.fromScene(e, blur).texture; p.dispose(); return t;
+  return lightOf(R, e, blur);
 }
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -107,8 +124,9 @@ void main(){ vec3 c = open_(texture2D(tC, vUv).rgb); float z = zOf(vUv);
   }
   // The graphics chip gets its programs ready in the background, and the page can be read and scrolled meanwhile.
   async function warm() {
-    size(); R.setRenderTarget(main); const all = [R.compileAsync(scene, cam)]; for (const m of PASSES) { quad.material = m; all.push(R.compileAsync(flat, ortho)); } R.setRenderTarget(null); await Promise.race([Promise.all(all), new Promise(r => setTimeout(r, 4000))]);
+    await quiet(R); size(); await new Promise(r => setTimeout(r)); const all = []; for (const m of PASSES) { quad.material = m; R.setRenderTarget(m === last ? null : main); all.push(R.compileAsync(flat, ortho)); R.setRenderTarget(null); } all.push(prepare(R, scene, cam, main)); await Promise.race([Promise.all(all), new Promise(r => setTimeout(r, 4000))]); await quiet(R);
     for (const p of [...R.info.programs]) { p.getUniforms(); p.getAttributes(); await new Promise(r => setTimeout(r)); }   // asked here one by one, so that the first picture is quick
+    await quiet(R);
   }
   // step says what it needs: false = nothing has changed, .5 = only a slow shimmer, for which every second picture is enough
   // ready: what the first picture has to wait for

@@ -30,32 +30,38 @@ function stitches(paths, m) {
   const g = new T.CapsuleGeometry(.055, .4, 3, 6); g.rotateZ(Math.PI / 2); const s = new T.InstancedMesh(g, m, list.length), q = new T.Matrix4(), e = new T.Euler(); list.forEach((p, i) => { e.set(0, p[3], p[4], 'YXZ'); s.setMatrixAt(i, q.makeRotationFromEuler(e).setPosition(p[0], p[1], p[2])); }); s.castShadow = s.receiveShadow = true; s.frustumCulled = false; return s;
 }
 
-export function buildCase(M, slots) {
+export async function buildCase(M, slots, rest) {
   const { w, d, h, lid: LH, r, wall, top } = SIZE, g = new T.Group(), body = new T.Group(), out = rrect(w, d, r, 14), tray = new T.Group(), lid = new T.Group(); g.add(body); body.add(tray, lid);
   // the tray
   mesh(sweep(out, [[-.9, 0], [-.28, .22], [0, .9], [0, h - .2]], [1, 1, 1]), M.leather, tray);
   mesh(sweep(out, [[.02, h - .62], [.13, h - .56], [.13, h - .02], [.02, h + .1], [-wall + .06, h + .1], [-wall - .08, h - .02], [-wall - .08, h - .5]], [1, 0, 1, 0, 1, 0]), M.brass, tray);
   mesh(sweep(out, [[-wall, h - .3], [-wall, 0]]), M.velvet, tray);
   tray.add(stitches([[out, .02, h - 1.15], [out, .02, 1.25]], M.thread));
+  await rest();
   // the velvet with its cut-outs, and a floor under each of them
   const iw = w - 2 * wall, id = d - 2 * wall, bed = poly(roundBox(0, 0, iw, id, r - wall, 8), slots.map(s => s.hole.map(p => { const a = s.turn * DEG; return [s.x + p[0] * Math.cos(a) - p[1] * Math.sin(a), -s.z + p[0] * Math.sin(a) + p[1] * Math.cos(a)]; })));
+  await rest();
   const bedMesh = mesh(plate(bed, 3.4, .2, 3), M.velvet, tray); bedMesh.position.y = top - 3.4;
   for (const s of slots) { const f = mesh(plate(poly(s.hole), .1, 0), M.pit, tray); f.position.set(s.x, top - s.deep - .1, s.z); f.rotation.y = s.turn * DEG; }
+  await rest();
   // the lid, drawn closed, hinged at the back
   const L = new T.Group(); lid.position.set(0, h + .12, -d / 2 + .1); L.position.set(0, 0, d / 2 - .1); lid.add(L);
   mesh(sweep(out, [[0, .2], [0, LH - .9], [-.28, LH - .22], [-.9, LH]], [1, 1, 1]), M.leather, L); mesh(cap(out, -.9, LH, 1, 1), M.leather, L);
   mesh(sweep(out, [[-wall - .08, .5], [-wall - .08, .1], [-wall + .06, 0], [.02, 0], [.13, .1], [.13, .56], [.02, .62]], [0, 1, 0, 1, 0, 1]), M.brass, L);
   mesh(sweep(out, [[-wall, LH - 1.2], [-wall, .2]]), M.velvet, L);
   { const p = cap(out, -wall, LH - 1.2, 1, 1, -1); mesh(p, M.quilt, L); }
+  await rest();
   L.add(stitches([[out, .02, LH - 1.25], [out, .02, 1.15]], M.thread));
   for (const x of [-14.2, 14.2]) { const a = mesh(plate(poly(roundBox(0, 0, 3.4, 2.5, .35)), .32, .1), M.brass, L); a.rotation.x = Math.PI / 2; a.position.set(x, 1.75, d / 2); const b = mesh(plate(poly(roundBox(0, 0, 1.7, 3.2, .3)), .3, .1), M.brass, L); b.rotation.x = Math.PI / 2; b.position.set(x, .55, d / 2 + .34); }
   { const f = mesh(plate(poly(hexagon(5.2), [hexagon(4.75).reverse()]), .16, .06, 2), M.brass, L); f.position.set(0, LH - .02, 0); const e = mesh(turn([[2.0, 0], [2.0, .1], [2.12, .16], [2.3, .16], [2.42, .1], [2.42, 0]], [0, 1, 0, 1, 0], 48), M.brass, L); e.position.set(0, LH - .02, .35); const o = mesh(turn([[0, .14], [.62, .14], [.74, .08], [.74, 0]], [0, 1, 0], 32), M.brass, L); o.position.set(-.55, LH - .02, .9); }
+  await rest();
   // hinges
   for (const x of [-w * .32, w * .32]) { const b = mesh(rod([[x - 2.2, 0, 0], [x + 2.2, 0, 0]], .3, 14), M.brass, tray); b.position.set(0, h + .1, -d / 2 - .1); }
   // handle and its rings
   const hz = d / 2, bar = curve([[-6.2, 4.4, hz + .55], [-6.3, 3.2, hz + 1.7], [-5.6, 1.6, hz + 3.6], [-3.6, .95, hz + 4.6], [0, .9, hz + 4.8], [3.6, .95, hz + 4.6], [5.6, 1.6, hz + 3.6], [6.3, 3.2, hz + 1.7], [6.2, 4.4, hz + .55]], 60);
   mesh(rod(bar, bar.map((p, i) => .42 + .36 * Math.pow(Math.sin(i / 60 * Math.PI), .7)), 16), M.strap, tray);
   for (const x of [-6.2, 6.2]) { const pl = mesh(plate(poly(roundBox(0, 0, 2.5, 3.2, .5)), .3, .08), M.brass, tray); pl.rotation.x = Math.PI / 2; pl.position.set(x, 4.5, hz + .0); const ri = mesh(new T.TorusGeometry(.62, .17, 12, 30), M.brass, tray); ri.position.set(x, 4.5, hz + .5); ri.rotation.y = Math.PI / 2; for (const y of [3.3, 5.7]) { const s = mesh(turn([[.0, .16], [.16, .12], [.2, 0]], [1, 1], 16), M.brass, tray); s.rotation.x = Math.PI / 2; s.position.set(x, y, hz + .3); } }
+  await rest();
   // two latches
   for (const x of [-14.2, 14.2]) { const a = mesh(plate(poly(roundBox(0, 0, 4.6, 3.4, .4)), .35, .1), M.brass, tray); a.rotation.x = Math.PI / 2; a.position.set(x, 5.2, hz); const b = mesh(plate(poly(roundBox(0, 0, 2.6, 1.9, .3)), .4, .12), M.brass, tray); b.rotation.x = Math.PI / 2; b.position.set(x, 5.1, hz + .3); const c = mesh(turn([[0, .3], [.3, .3], [.42, .2], [.42, 0]], [0, 1, 0], 24), M.brass, tray); c.rotation.x = Math.PI / 2; c.position.set(x + 1.75, 5.1, hz + .3); }
   const open = a => { lid.rotation.x = -a * DEG; };
