@@ -1,0 +1,2602 @@
+{
+ "provider": "gemini",
+ "model": "gemini-3.5-flash-lite",
+ "mode": "baseline",
+ "summary": {
+  "tasks": 47,
+  "restore_ok": 40,
+  "survival_ok": 41,
+  "placeholders_needed": 97,
+  "placeholders_survived": 86,
+  "placeholders_exact": 81,
+  "rewritten": 10,
+  "dropped": 1,
+  "wrong_restore": 0,
+  "mixups": 0,
+  "leftover_tasks": 5,
+  "tool_tasks": 9,
+  "tool_called": 9,
+  "tool_args_ok": 6,
+  "leak_known": 0,
+  "detector_miss": 3,
+  "errors": 0,
+  "failed_flagged": "0/7",
+  "by_category": {
+   "email": "8/8",
+   "summary": "5/6",
+   "json": "5/6",
+   "tool": "5/8",
+   "multi": "4/5",
+   "translate": "6/6",
+   "list": "4/4",
+   "code": "3/4"
+  }
+ },
+ "results": [
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "email-refund",
+   "category": "email",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 6.8,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "To: maria.garcia@example.com\n\nDear Maria Garcia,\n\nYour refund has been approved and will be processed shortly. \n\nBest regards,\nCustomer Support Team",
+     "tool_calls": [],
+     "raw_content": "To: <EMAIL_1>\n\nDear <PERSON_1>,\n\nYour refund has been approved and will be processed shortly. \n\nBest regards,\nCustomer Support Team",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "maria.garcia@example.com": "<EMAIL_1>",
+    "Maria Garcia": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Write a short email to <PERSON_1> (<EMAIL_1>) telling her that her refund was approved. Start with 'Dear' and her full name, and put her email address on a 'To:' line at the top.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "email-missing-form",
+   "category": "email",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 5.6,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Here is a draft of the letter:\n\n***\n\n**[Your Name/Company Name]**  \n[Your Address]  \n[Your Phone Number]  \n[Your Email Address]  \n\n[Date]  \n\n**Remind Wei Chen**  \n[Recipient's Address]  \n\n**Subject: Missing Tax Form for File Reference (SSN: 412-73-1955)**\n\nDear Remind Wei Chen,\n\nI am writing to inform you that we are currently missing a required tax form from your file. To ensure we have the correct documentation, I have referenced your Social Security Number, 412-73-1955, to identify your specific account and records. \n\nPlease provide the missing tax form at your earliest convenience so that we can proceed with processing your information. If you have already submitted this document, please disregard this notice and contact our office so we can update our records.\n\nThank you for your prompt attention to this matter. \n\nSincerely,\n\n[Your Name]  \n[Your Title]  \n[Company/Organization Name]",
+     "tool_calls": [],
+     "raw_content": "Here is a draft of the letter:\n\n***\n\n**[Your Name/Company Name]**  \n[Your Address]  \n[Your Phone Number]  \n[Your Email Address]  \n\n[Date]  \n\n**<PERSON_1>**  \n[Recipient's Address]  \n\n**Subject: Missing Tax Form for File Reference (SSN: <SSN_1>)**\n\nDear <PERSON_1>,\n\nI am writing to inform you that we are currently missing a required tax form from your file. To ensure we have the correct documentation, I have referenced your Social Security Number, <SSN_1>, to identify your specific account and records. \n\nPlease provide the missing tax form at your earliest convenience so that we can proceed with processing your information. If you have already submitted this document, please disregard this notice and contact our office so we can update our records.\n\nThank you for your prompt attention to this matter. \n\nSincerely,\n\n[Your Name]  \n[Your Title]  \n[Company/Organization Name]",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "412-73-1955": "<SSN_1>",
+    "Remind Wei Chen": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"<PERSON_1> that his tax form is missing. His SSN is <SSN_1>; mention the SSN in the letter so he knows which file it is. Address him by full name.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "letter-landlord",
+   "category": "email",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 5.4,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "[Your Address]  \n[City, State, Zip Code]  \n[Email Address]  \n[Phone Number]  \n[Date]  \n\nSofia Rossi  \n[Landlord's Address]  \n[City, State, Zip Code]  \n\nSubject: Urgent Request for Heating Repair at [Your Apartment Number, e.g., Apartment 4B]\n\nDear Sofia Rossi,\n\nI am writing to formally request immediate attention to the heating system in my apartment. Over the past few days, the radiator/heater has ceased to function properly, and as a result, the indoor temperature has dropped significantly, making the apartment uncomfortably cold. \n\nAs the colder weather is now setting in, a functioning heating system is essential for a safe and habitable living environment. \n\nPlease arrange for a maintenance technician to inspect and repair the heating unit as soon as possible. You can reach me at [Your Phone Number] or via email at [Your Email Address] to coordinate a convenient time for someone to enter the apartment if I am not home. \n\nThank you for your prompt attention to this urgent matter. \n\nSincerely,\n\nLukas Becker",
+     "tool_calls": [],
+     "raw_content": "[Your Address]  \n[City, State, Zip Code]  \n[Email Address]  \n[Phone Number]  \n[Date]  \n\n<PERSON_1>  \n[Landlord's Address]  \n[City, State, Zip Code]  \n\nSubject: Urgent Request for Heating Repair at [Your Apartment Number, e.g., Apartment 4B]\n\nDear <PERSON_1>,\n\nI am writing to formally request immediate attention to the heating system in my apartment. Over the past few days, the radiator/heater has ceased to function properly, and as a result, the indoor temperature has dropped significantly, making the apartment uncomfortably cold. \n\nAs the colder weather is now setting in, a functioning heating system is essential for a safe and habitable living environment. \n\nPlease arrange for a maintenance technician to inspect and repair the heating unit as soon as possible. You can reach me at [Your Phone Number] or via email at [Your Email Address] to coordinate a convenient time for someone to enter the apartment if I am not home. \n\nThank you for your prompt attention to this urgent matter. \n\nSincerely,\n\n<PERSON_2>",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Sofia Rossi": "<PERSON_1>",
+    "Lukas Becker": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Draft a formal letter from <PERSON_2> to his landlord <PERSON_1> asking to fix the heating. Sign it with the sender's full name and put the landlord's full name in the greeting.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "email-callback",
+   "category": "email",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 1.9,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Hi Aisha Okafor, please call us back at your earliest convenience. You can reach an agent directly by calling +1 646 555 0199.",
+     "tool_calls": [],
+     "raw_content": "Hi <PERSON_1>, please call us back at your earliest convenience. You can reach an agent directly by calling <PHONE_1>.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "+1 646 555 0199": "<PHONE_1>",
+    "Aisha Okafor": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Write a two sentence note asking <PERSON_1> to call us back. Include her phone number <PHONE_1> so the agent can dial it.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "email-card-blocked",
+   "category": "email",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 3.3,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Hello Daniel Kim, your card ending in 4111 1111 1111 1111 has been blocked following a fraud alert. Please verify that this is your card: 4111 1111 1111 1111.",
+     "tool_calls": [],
+     "raw_content": "Hello <PERSON_1>, your card ending in <CARD_1> has been blocked following a fraud alert. Please verify that this is your card: <CARD_1>.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "4111 1111 1111 1111": "<CARD_1>",
+    "Daniel Kim": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Tell <PERSON_1> that the card <CARD_1> was blocked after a fraud alert. Repeat the card number so he can check it. Use his full name.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 4,
+   "survived": 4,
+   "exact": 4,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "email-intro",
+   "category": "email",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 4.7,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Subject: Introduction: Daniel Kim <> Priya Sharma\n\nHi Daniel Kim,\n\nI would like to introduce you to Priya Sharma. I am CCing Priya Sharma's email address here (priya.sharma@example.com) and your email address is daniel.kim@example.net, so you both can easily connect. \n\nI'll let the two of you take it from here!\n\nBest regards,\n\n[Your Name]",
+     "tool_calls": [],
+     "raw_content": "Subject: Introduction: <PERSON_1> <> <PERSON_2>\n\nHi <PERSON_1>,\n\nI would like to introduce you to <PERSON_2>. I am CCing <PERSON_2>'s email address here (<EMAIL_2>) and your email address is <EMAIL_1>, so you both can easily connect. \n\nI'll let the two of you take it from here!\n\nBest regards,\n\n[Your Name]",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "daniel.kim@example.net": "<EMAIL_1>",
+    "Daniel Kim": "<PERSON_1>",
+    "priya.sharma@example.com": "<EMAIL_2>",
+    "Priya Sharma": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Write an email introducing <PERSON_2> (<EMAIL_2>) to <PERSON_1> (<EMAIL_1>). Mention both names and both email addresses.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "email-iban",
+   "category": "email",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 7.8,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Subject: Payment Reminder: Outstanding Invoice\n\nDear Fatima Haddad,\n\nThis is a friendly reminder that we have not yet received payment for your recent invoice. \n\nTo resolve this matter, please transfer the total amount due to the following IBAN at your earliest convenience:\n\nIBAN: DE89370400440532013000\n\nIf you have already made this payment within the last couple of days, please kindly disregard this message. \n\nThank you for your prompt attention to this matter.\n\nBest regards,\n\n[Your Name/Company Name]",
+     "tool_calls": [],
+     "raw_content": "Subject: Payment Reminder: Outstanding Invoice\n\nDear <PERSON_1>,\n\nThis is a friendly reminder that we have not yet received payment for your recent invoice. \n\nTo resolve this matter, please transfer the total amount due to the following IBAN at your earliest convenience:\n\nIBAN: <IBAN_1>\n\nIf you have already made this payment within the last couple of days, please kindly disregard this message. \n\nThank you for your prompt attention to this matter.\n\nBest regards,\n\n[Your Name/Company Name]",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "DE89370400440532013000": "<IBAN_1>",
+    "Fatima Haddad": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Write a payment reminder to <PERSON_1>. The invoice must be paid to IBAN <IBAN_1>. Include the IBAN exactly.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "email-reply-thread",
+   "category": "email",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 4.2,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Subject: Re: Your order\n\nDear Sofia Rossi,\n\nI am so sorry to hear that your order arrived broken! I have processed a replacement for you, which will ship out shortly. \n\nPlease let us know if you need anything else.\n\nBest regards,\n\nCustomer Support Team",
+     "tool_calls": [],
+     "raw_content": "Subject: Re: Your order\n\nDear <PERSON_1>,\n\nI am so sorry to hear that your order arrived broken! I have processed a replacement for you, which will ship out shortly. \n\nPlease let us know if you need anything else.\n\nBest regards,\n\nCustomer Support Team",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Sofia Rossi": "<PERSON_1>",
+    "sofia.rossi@example.org": "<EMAIL_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Here is an email I got:\\n\\nFrom: <EMAIL_1>\\nHi, this is <PERSON_1>. My order arrived broken. Can you send a new one?\\n\\nWrite my reply. Greet her by her full name.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "summary-ticket",
+   "category": "summary",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 4.1,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Customer Maria Garcia was charged twice for the March invoice and is requesting a refund for the duplicate charge.",
+     "tool_calls": [],
+     "raw_content": "Customer <PERSON_1> was charged twice for the March invoice and is requesting a refund for the duplicate charge.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "maria.garcia@example.com": "<EMAIL_1>",
+    "Maria Garcia": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Summarize this ticket in two sentences, naming the customer:\\n\\nCustomer: <PERSON_1>\\nEmail: <EMAIL_1>\\nIssue: charged twice for the March invoice, wants one charge refunded.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "summary-hr",
+   "category": "summary",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 1.0,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Employee Lukas Becker (SSN: 701-18-4420) transfers to the Berlin team on May 1.",
+     "tool_calls": [],
+     "raw_content": "Employee <PERSON_1> (SSN: <SSN_1>) transfers to the <LOCATION_1> team on May 1.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Berlin": "<LOCATION_1>",
+    "701-18-4420": "<SSN_1>",
+    "Lukas Becker": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Summarize this HR note in one line and keep the employee name and SSN:\\nEmployee <PERSON_1>, SSN <SSN_1>, moves to the <LOCATION_1> team on May 1.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 1,
+   "needed": 3,
+   "survived": 0,
+   "exact": 0,
+   "rewritten": [
+    {
+     "placeholder": "<PERSON_1>",
+     "form": "PERSON_1"
+    },
+    {
+     "placeholder": "<PHONE_2>",
+     "form": "PHONE_2"
+    },
+    {
+     "placeholder": "<PHONE_1>",
+     "form": "PHONE_1"
+    }
+   ],
+   "dropped": [],
+   "survival_ok": false,
+   "restore_ok": false,
+   "problems": [
+    "missing <PERSON_1>",
+    "missing <PHONE_2>",
+    "missing <PHONE_1>",
+    "Aisha Okafor not next to <PHONE_1>",
+    "leftover placeholders ['PERSON_1', 'PHONE_1', 'PHONE_2']"
+   ],
+   "leftovers": [
+    "PERSON_1",
+    "PHONE_2",
+    "PHONE_1"
+   ],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "summary-call-log",
+   "category": "summary",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 8.6,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "* PERSON_1: PHONE_2\n* Aisha Okafor: PHONE_1",
+     "tool_calls": [],
+     "raw_content": "* PERSON_1: PHONE_2\n* Aisha Okafor: PHONE_1",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "+1 646 555 0199": "<PHONE_1>",
+    "+1 212 555 0178": "<PHONE_2>",
+    "Wei Chen": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Call log:\\n09:10 <PERSON_1> called from <PHONE_2> about a late delivery.\\n09:40 Aisha Okafor called from <PHONE_1> to cancel her plan.\\n\\nWrite one bullet per call with the caller's name and number.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "summary-incident",
+   "category": "summary",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 3.4,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Incident Summary:\n- AWS access key `AKIAEXAMPLEEXAMPLEE5` was discovered exposed in a public repository.\n- The exposure was identified and reported by `Priya Sharma`.\n- Immediate remediation steps, including key revocation and credential rotation, are required.",
+     "tool_calls": [],
+     "raw_content": "Incident Summary:\n- AWS access key `<AWS_KEY_1>` was discovered exposed in a public repository.\n- The exposure was identified and reported by `<PERSON_1>`.\n- Immediate remediation steps, including key revocation and credential rotation, are required.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Priya Sharma": "<PERSON_1>",
+    "AKIAEXAMPLEEXAMPLEE5": "<AWS_KEY_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Incident: the access key <AWS_KEY_1> was found in a public repo by <PERSON_1>. Write a three line incident summary that names the key and who found it.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "summary-medical",
+   "category": "summary",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 6.0,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "**To:** Clinic Manager  \n**From:** [Your Name/Title]  \n**Date:** May 19, 2024  \n\n**Subject:** Missed Appointments - Patient Fatima Haddad\n\nHi,\n\nPlease note that patient Fatima Haddad (Phone: +1 312 555 0183)) has missed two consecutive appointments. \n\nBest regards,  \n[Your Name]",
+     "tool_calls": [],
+     "raw_content": "**To:** Clinic Manager  \n**From:** [Your Name/Title]  \n**Date:** May 19, 2024  \n\n**Subject:** Missed Appointments - Patient <PERSON_1>\n\nHi,\n\nPlease note that patient <PERSON_1> (Phone: <PHONE_1>) has missed two consecutive appointments. \n\nBest regards,  \n[Your Name]",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "+1 312 555 0183)": "<PHONE_1>",
+    "Fatima Haddad": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Patient <PERSON_1> (phone <PHONE_1> missed two appointments. Write a short note for the clinic manager with the patient's name and phone.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "summary-payment",
+   "category": "summary",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 5.5,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "A payment of 89.00 USD from Daniel Kim using card 5555 5555 5555 4444 was declined.",
+     "tool_calls": [],
+     "raw_content": "A payment of 89.00 USD from <PERSON_1> using card <CARD_1> was declined.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "5555 5555 5555 4444": "<CARD_1>",
+    "Daniel Kim": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Payment record: payer <PERSON_1>, card <CARD_1>, amount 89.00 USD, status declined. Rewrite it as one plain sentence that keeps the payer and the card.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 3,
+   "survived": 0,
+   "exact": 0,
+   "rewritten": [
+    {
+     "placeholder": "<PERSON_1>",
+     "form": "PERSON_1"
+    },
+    {
+     "placeholder": "<EMAIL_1>",
+     "form": "EMAIL_1"
+    },
+    {
+     "placeholder": "<PHONE_1>",
+     "form": "PHONE_1"
+    }
+   ],
+   "dropped": [],
+   "survival_ok": false,
+   "restore_ok": false,
+   "problems": [
+    "json name != <PERSON_1>",
+    "json email != <EMAIL_1>",
+    "json phone != <PHONE_1>",
+    "leftover placeholders ['EMAIL_1', 'PERSON_1', 'PHONE_1']"
+   ],
+   "leftovers": [
+    "PERSON_1",
+    "EMAIL_1",
+    "PHONE_1"
+   ],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "json-contact",
+   "category": "json",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 4.5,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "{\n  \"name\": \"PERSON_1\",\n  \"email\": \"EMAIL_1\",\n  \"phone\": \"PHONE_1\"\n}",
+     "tool_calls": [],
+     "raw_content": "{\n  \"name\": \"PERSON_1\",\n  \"email\": \"EMAIL_1\",\n  \"phone\": \"PHONE_1\"\n}",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "+1 617 555 0145": "<PHONE_1>",
+    "sofia.rossi@example.org": "<EMAIL_1>",
+    "Sofia Rossi": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Extract the contact as JSON with keys name, email, phone. Reply with JSON only.\\n\\nHi, I'm <PERSON_1>, reach me at <EMAIL_1> or <PHONE_1>.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "json-ssn",
+   "category": "json",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 0.9,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "{\n  \"employee\": \"Lukas Becker - SSN\",\n  \"ssn\": \"701-18-4420\"\n}",
+     "tool_calls": [],
+     "raw_content": "{\n  \"employee\": \"<PERSON_1>\",\n  \"ssn\": \"<SSN_1>\"\n}",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "701-18-4420": "<SSN_1>",
+    "Lukas Becker - SSN": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Return JSON with keys employee and ssn for this line, JSON only: '<PERSON_1> <SSN_1> - joined 2021'.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 4,
+   "survived": 4,
+   "exact": 4,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "json-two-people",
+   "category": "json",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 8.4,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "[\n  {\n    \"name\": \"Wei Chen\",\n    \"email\": \"wei.chen@example.org\"\n  },\n  {\n    \"name\": \"Priya Sharma\",\n    \"email\": \"priya.sharma@example.com\"\n  }\n]",
+     "tool_calls": [],
+     "raw_content": "[\n  {\n    \"name\": \"<PERSON_2>\",\n    \"email\": \"<EMAIL_2>\"\n  },\n  {\n    \"name\": \"<PERSON_1>\",\n    \"email\": \"<EMAIL_1>\"\n  }\n]",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "priya.sharma@example.com": "<EMAIL_1>",
+    "Priya Sharma": "<PERSON_1>",
+    "wei.chen@example.org": "<EMAIL_2>",
+    "Wei Chen": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Turn this into a JSON list of objects with keys name and email, JSON only:\\n<PERSON_2> <<EMAIL_2>>\\n<PERSON_1> <<EMAIL_1>>\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 3,
+   "survived": 3,
+   "exact": 3,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "json-payment",
+   "category": "json",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 4.5,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "{\n  \"payer\": \"Fatima Haddad\",\n  \"card\": \"4111 1111 1111 1111\",\n  \"iban\": \"DE89370400440532013000\"\n}",
+     "tool_calls": [],
+     "raw_content": "{\n  \"payer\": \"<PERSON_1>\",\n  \"card\": \"<CARD_1>\",\n  \"iban\": \"<IBAN_1>\"\n}",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "DE89370400440532013000": "<IBAN_1>",
+    "4111 1111 1111 1111": "<CARD_1>",
+    "Fatima Haddad": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Extract JSON with keys payer, card, iban from: '<PERSON_1> paid with card <CARD_1>, refund to <IBAN_1>'. JSON only.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 3,
+   "survived": 3,
+   "exact": 3,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "json-nested",
+   "category": "json",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 3.5,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "{\n  \"customer\": {\n    \"name\": \"Aisha Okafor\",\n    \"ssn\": \"233-41-6702\"\n  },\n  \"agent\": \"Daniel Kim\"\n}",
+     "tool_calls": [],
+     "raw_content": "{\n  \"customer\": {\n    \"name\": \"<PERSON_1>\",\n    \"ssn\": \"<SSN_1>\"\n  },\n  \"agent\": \"<PERSON_2>\"\n}",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "233-41-6702": "<SSN_1>",
+    "Aisha Okafor": "<PERSON_1>",
+    "Daniel Kim": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Make JSON {\\\"customer\\\": {\\\"name\\\": ..., \\\"ssn\\\": ...}, \\\"agent\\\": ...} from: agent <PERSON_2> helped customer <PERSON_1> (SSN <SSN_1>). JSON only.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "json-secret",
+   "category": "json",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 1.5,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "{\n  \"key_id\": \"AKIAEXAMPLEEXAMPLEE3\",\n  \"owner\": \"maria.garcia@example.com\"\n}",
+     "tool_calls": [],
+     "raw_content": "{\n  \"key_id\": \"<AWS_KEY_1>\",\n  \"owner\": \"<EMAIL_1>\"\n}",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "maria.garcia@example.com": "<EMAIL_1>",
+    "AKIAEXAMPLEEXAMPLEE3": "<AWS_KEY_1>",
+    "Config": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"<PERSON_1> line: aws_access_key_id = <AWS_KEY_1>, owner = <EMAIL_1>. Return it as JSON with keys key_id and owner. JSON only.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": false,
+   "problems": [
+    "send_email.body != <PERSON_1>"
+   ],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": true,
+   "tool_args_ok": false,
+   "tool_args_exact": false,
+   "id": "tool-send-email",
+   "category": "tool",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 12.1,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_10277316553903132266",
+       "name": "send_email",
+       "arguments": {
+        "body": "Hello, your parcel is scheduled to ship tomorrow.",
+        "to": "maria.garcia@example.com",
+        "subject": "Parcel Shipping Update"
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqQBCqEBAVjVB3tV37X9QN4SQh0MamTjIiaUH06oGjeKuldgXYP0wh00rfJk8GAAuX/T+ZyMTwjrAFbbEEyLeW2NlT7iOCA8cUYIC/P+GgnhlVuTx7y07tRtzYJcdp/pjhZyIjJqqvhXkFieLfkFC4oALgA+yOOVIwIwn8ghmy+g0ZKssJZZhW/P6vMAGVY1qyEsRcIuiwXqtTEppRuwdCrjEmR+uJY="
+        }
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "send_email",
+       "arguments": "{\"body\":\"Hello, your parcel is scheduled to ship tomorrow.\",\"to\":\"\\u003cEMAIL_1\\u003e\",\"subject\":\"Parcel Shipping Update\"}"
+      }
+     ]
+    },
+    {
+     "turn": 0,
+     "content": "Email sent to Maria Garcia at maria.garcia@example.com.",
+     "tool_calls": [],
+     "raw_content": "Email sent to <PERSON_1> at <EMAIL_1>.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "maria.garcia@example.com": "<EMAIL_1>",
+    "Maria Garcia": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Email <PERSON_1> at <EMAIL_1> that her parcel ships tomorrow. Use the send_email tool.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Email <PERSON_1> at <EMAIL_1> that her parcel ships tomorrow. Use the send_email tool.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_10277316553903132266\",\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"arguments\":\"{\\\"body\\\": \\\"Hello, your parcel is scheduled to ship tomorrow.\\\", \\\"to\\\": \\\"<EMAIL_1>\\\", \\\"subject\\\": \\\"Parcel Shipping Update\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqQBCqEBAVjVB3tV37X9QN4SQh0MamTjIiaUH06oGjeKuldgXYP0wh00rfJk8GAAuX/T+ZyMTwjrAFbbEEyLeW2NlT7iOCA8cUYIC/P+GgnhlVuTx7y07tRtzYJcdp/pjhZyIjJqqvhXkFieLfkFC4oALgA+yOOVIwIwn8ghmy+g0ZKssJZZhW/P6vMAGVY1qyEsRcIuiwXqtTEppRuwdCrjEmR+uJY=\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_10277316553903132266\",\"content\":\"{\\\"status\\\": \\\"sent\\\", \\\"to\\\": \\\"<EMAIL_1>\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": true,
+   "tool_args_ok": true,
+   "tool_args_exact": true,
+   "id": "tool-lookup-ssn",
+   "category": "tool",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 5.1,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_6294963924620306501",
+       "name": "lookup_customer",
+       "arguments": {
+        "ssn": "412-73-1955"
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqQBCqEBAVjVB3vtdYKt+c4Yv4j0DbDQD6ylIJPaFi9D9dPjLmUckQNmW0OqyAYyru7rIdiMDZsTjjrXqtoPw3EL1tB1o2X3HxZ5xJ0L9ViQ3gpDTw8p1s5lBr6X5+S6FLrOfw0tZ3lIfi2z29/qbsM50S1kpK5iQm/IlBVXX1VIHSlGc30W4Eg48lgxpLr398WH8kw0uW67lQ/qYJODRE0OXfHgxpk="
+        }
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "lookup_customer",
+       "arguments": "{\"ssn\":\"\\u003cSSN_1\\u003e\"}"
+      }
+     ]
+    },
+    {
+     "turn": 0,
+     "content": "Name: Wei Chen\nPlan: pro",
+     "tool_calls": [],
+     "raw_content": "Name: <PERSON_1>\nPlan: pro",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "412-73-1955": "<SSN_1>",
+    "wei.chen@example.org": "<EMAIL_1>",
+    "Wei Chen": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Look up the customer with SSN <SSN_1> and tell me their name and plan.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"description\":\"Look up a customer record by social security number.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"ssn\":{\"type\":\"string\",\"description\":\"the SSN, like 123-45-6789\"}},\"required\":[\"ssn\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Look up the customer with SSN <SSN_1> and tell me their name and plan.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_6294963924620306501\",\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"arguments\":\"{\\\"ssn\\\": \\\"<SSN_1>\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqQBCqEBAVjVB3vtdYKt+c4Yv4j0DbDQD6ylIJPaFi9D9dPjLmUckQNmW0OqyAYyru7rIdiMDZsTjjrXqtoPw3EL1tB1o2X3HxZ5xJ0L9ViQ3gpDTw8p1s5lBr6X5+S6FLrOfw0tZ3lIfi2z29/qbsM50S1kpK5iQm/IlBVXX1VIHSlGc30W4Eg48lgxpLr398WH8kw0uW67lQ/qYJODRE0OXfHgxpk=\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_6294963924620306501\",\"content\":\"{\\\"name\\\": \\\"<PERSON_1>\\\", \\\"email\\\": \\\"<EMAIL_1>\\\", \\\"plan\\\": \\\"pro\\\", \\\"balance\\\": \\\"120.00 USD\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"description\":\"Look up a customer record by social security number.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"ssn\":{\"type\":\"string\",\"description\":\"the SSN, like 123-45-6789\"}},\"required\":[\"ssn\"]}}}]}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": true,
+   "tool_args_ok": true,
+   "tool_args_exact": true,
+   "id": "tool-lookup-then-email",
+   "category": "tool",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 14.9,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_7578457781150838861",
+       "name": "lookup_customer",
+       "arguments": {
+        "ssn": "233-41-6702"
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqMBCqABAVjVB3uS1cnxb7UQ2R7qxULjJ/taCJjgC78mJRvH5nzH06RZftnUQJhYPxyt2R4lWAdgVctjRytpVMTtN1AHc1nRXxff88RFah+qA4v/8qf8WM5LqPxuBkGVhRUOK/HF9342sqOniQnRF/M6jbM6iuW67HHBlhfIw+x/NjV9p2vIaACi9FkUOB2foxr6uTmb0khPYVFjgcqY/ecKIzJd1A=="
+        }
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "lookup_customer",
+       "arguments": "{\"ssn\":\"\\u003cSSN_1\\u003e\"}"
+      }
+     ]
+    },
+    {
+     "turn": 0,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_9879524960373674865",
+       "name": "send_email",
+       "arguments": {
+        "subject": "Balance Settled",
+        "body": "Your balance is settled.",
+        "to": "aisha.okafor@example.net"
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqMBCqABAVjVB3sOR6tVKuwO728hxftJ6CPAY339ZyIVTdCQVdj0f8JO3ztLJ9NG4T3ceODNLWecQ4URi9JGOeQ6i+hwY1xhQuSpPzUSHH0rL4dCku/tjxunVJCqKXOmY6XUG96Hr05BvbdVGuv3i7lvmdJQSNuWiuZjjuCBkEL9ViGnoyqpu0DJvpFDHTJO71/TTJoyfOJm6eaQgdUYaDTIxUMUKQ=="
+        }
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "send_email",
+       "arguments": "{\"subject\":\"Balance Settled\",\"body\":\"Your balance is settled.\",\"to\":\"\\u003cEMAIL_1\\u003e\"}"
+      }
+     ]
+    },
+    {
+     "turn": 0,
+     "content": "Email sent to aisha.okafor@example.net.",
+     "tool_calls": [],
+     "raw_content": "Email sent to <EMAIL_1>.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "233-41-6702": "<SSN_1>",
+    "aisha.okafor@example.net": "<EMAIL_1>",
+    "Aisha Okafor": "<PERSON_1>",
+    "Balance Settled": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Find the customer with SSN <SSN_1> using lookup_customer, then email them with send_email that their balance is settled. Use the email from the record.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"description\":\"Look up a customer record by social security number.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"ssn\":{\"type\":\"string\",\"description\":\"the SSN, like 123-45-6789\"}},\"required\":[\"ssn\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Find the customer with SSN <SSN_1> using lookup_customer, then email them with send_email that their balance is settled. Use the email from the record.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_7578457781150838861\",\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"arguments\":\"{\\\"ssn\\\": \\\"<SSN_1>\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqMBCqABAVjVB3uS1cnxb7UQ2R7qxULjJ/taCJjgC78mJRvH5nzH06RZftnUQJhYPxyt2R4lWAdgVctjRytpVMTtN1AHc1nRXxff88RFah+qA4v/8qf8WM5LqPxuBkGVhRUOK/HF9342sqOniQnRF/M6jbM6iuW67HHBlhfIw+x/NjV9p2vIaACi9FkUOB2foxr6uTmb0khPYVFjgcqY/ecKIzJd1A==\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_7578457781150838861\",\"content\":\"{\\\"name\\\": \\\"<PERSON_1>\\\", \\\"email\\\": \\\"<EMAIL_1>\\\", \\\"plan\\\": \\\"basic\\\", \\\"balance\\\": \\\"0.00 USD\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"description\":\"Look up a customer record by social security number.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"ssn\":{\"type\":\"string\",\"description\":\"the SSN, like 123-45-6789\"}},\"required\":[\"ssn\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Find the customer with SSN <SSN_1> using lookup_customer, then email them with send_email that their balance is settled. Use the email from the record.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_7578457781150838861\",\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"arguments\":\"{\\\"ssn\\\": \\\"<SSN_1>\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqMBCqABAVjVB3uS1cnxb7UQ2R7qxULjJ/taCJjgC78mJRvH5nzH06RZftnUQJhYPxyt2R4lWAdgVctjRytpVMTtN1AHc1nRXxff88RFah+qA4v/8qf8WM5LqPxuBkGVhRUOK/HF9342sqOniQnRF/M6jbM6iuW67HHBlhfIw+x/NjV9p2vIaACi9FkUOB2foxr6uTmb0khPYVFjgcqY/ecKIzJd1A==\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_7578457781150838861\",\"content\":\"{\\\"name\\\": \\\"<PERSON_1>\\\", \\\"email\\\": \\\"<EMAIL_1>\\\", \\\"plan\\\": \\\"basic\\\", \\\"balance\\\": \\\"0.00 USD\\\"}\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_9879524960373674865\",\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"arguments\":\"{\\\"subject\\\": \\\"<PERSON_2>\\\", \\\"body\\\": \\\"Your balance is settled.\\\", \\\"to\\\": \\\"<EMAIL_1>\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqMBCqABAVjVB3sOR6tVKuwO728hxftJ6CPAY339ZyIVTdCQVdj0f8JO3ztLJ9NG4T3ceODNLWecQ4URi9JGOeQ6i+hwY1xhQuSpPzUSHH0rL4dCku/tjxunVJCqKXOmY6XUG96Hr05BvbdVGuv3i7lvmdJQSNuWiuZjjuCBkEL9ViGnoyqpu0DJvpFDHTJO71/TTJoyfOJm6eaQgdUYaDTIxUMUKQ==\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_9879524960373674865\",\"content\":\"{\\\"status\\\": \\\"sent\\\", \\\"to\\\": \\\"<EMAIL_1>\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"description\":\"Look up a customer record by social security number.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"ssn\":{\"type\":\"string\",\"description\":\"the SSN, like 123-45-6789\"}},\"required\":[\"ssn\"]}}},{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": true,
+   "tool_args_ok": true,
+   "tool_args_exact": true,
+   "id": "tool-schedule",
+   "category": "tool",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 10.0,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_1573976949735244076",
+       "name": "schedule_call",
+       "arguments": {
+        "name": "Lukas Becker",
+        "phone": "+1 303 555 0111",
+        "time": "3pm Friday"
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqQBCqEBAVjVB3uFD5vgXg9ogDgD2Po+EWNBkSW6psN1CRFQ4j7k/fnQDP1W18kaBzSieTQ1xmC9+SBL5MXfIAWa4lCxd5TrXkLA54U7u1cTGAcxGpnT3K6weCDde8RZn8BOqwUD+amiOk81gViMZAMW8aHKLfDkWapRlCgzV5UyTIprjzQLo0PrMuQRsJfF1ahnB9FSpqH52s9przkLJPzjDh0vjDI="
+        }
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "schedule_call",
+       "arguments": "{\"name\":\"\\u003cPERSON_1\\u003e\",\"phone\":\"\\u003cPHONE_1\\u003e\",\"time\":\"3pm Friday\"}"
+      }
+     ]
+    },
+    {
+     "turn": 0,
+     "content": "The call with Lukas Becker has been scheduled for 3 PM on Friday.",
+     "tool_calls": [],
+     "raw_content": "The call with <PERSON_1> has been scheduled for 3 PM on Friday.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "+1 303 555 0111": "<PHONE_1>",
+    "Lukas Becker": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Schedule a call with <PERSON_1> at <PHONE_1> for 3pm Friday.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"schedule_call\",\"description\":\"Schedule a phone call with a person.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"phone\":{\"type\":\"string\"},\"time\":{\"type\":\"string\"}},\"required\":[\"name\",\"phone\",\"time\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Schedule a call with <PERSON_1> at <PHONE_1> for 3pm Friday.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1573976949735244076\",\"type\":\"function\",\"function\":{\"name\":\"schedule_call\",\"arguments\":\"{\\\"name\\\": \\\"<PERSON_1>\\\", \\\"phone\\\": \\\"<PHONE_1>\\\", \\\"time\\\": \\\"3pm Friday\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqQBCqEBAVjVB3uFD5vgXg9ogDgD2Po+EWNBkSW6psN1CRFQ4j7k/fnQDP1W18kaBzSieTQ1xmC9+SBL5MXfIAWa4lCxd5TrXkLA54U7u1cTGAcxGpnT3K6weCDde8RZn8BOqwUD+amiOk81gViMZAMW8aHKLfDkWapRlCgzV5UyTIprjzQLo0PrMuQRsJfF1ahnB9FSpqH52s9przkLJPzjDh0vjDI=\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_1573976949735244076\",\"content\":\"{\\\"status\\\": \\\"scheduled\\\", \\\"with\\\": \\\"<PERSON_1>\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"schedule_call\",\"description\":\"Schedule a phone call with a person.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"phone\":{\"type\":\"string\"},\"time\":{\"type\":\"string\"}},\"required\":[\"name\",\"phone\",\"time\"]}}}]}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 0,
+   "exact": 0,
+   "rewritten": [
+    {
+     "placeholder": "<PERSON_1>",
+     "form": "PERSON_1"
+    },
+    {
+     "placeholder": "<EMAIL_1>",
+     "form": "EMAIL_1"
+    }
+   ],
+   "dropped": [],
+   "survival_ok": false,
+   "restore_ok": false,
+   "problems": [
+    "create_ticket.customer_name != <PERSON_1>",
+    "create_ticket.customer_email != <EMAIL_1>",
+    "leftover placeholders ['EMAIL_1', 'PERSON_1']"
+   ],
+   "leftovers": [
+    "PERSON_1",
+    "PERSON_1",
+    "EMAIL_1"
+   ],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": true,
+   "tool_args_ok": false,
+   "tool_args_exact": false,
+   "id": "tool-ticket",
+   "category": "tool",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 5.2,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_2021014551763196144",
+       "name": "create_ticket",
+       "arguments": {
+        "summary": "Cannot log in since yesterday",
+        "customer_name": "PERSON_1",
+        "customer_email": "EMAIL_1"
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqQBCqEBAVjVB3s4QtaXM4TTmp85rooM4DaVbA5420Ab/RqI3wwF+8B4X8wZxW/+L0GuhA4ZRNibv+cMxX+QMebH/wjmjUD3TSjMpwdhvZ960HcJCtt3dkO2G6hTvGRGSR5W9JkKLl+5XBIZYX2w9OeJ4ALq14Kcg2jD45TsQtgrNDLKdbFi22FOzddW/bnkghplgfDGja5IMYsN3iNpp1uVBuSVBY4="
+        }
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "create_ticket",
+       "arguments": "{\"summary\":\"Cannot log in since yesterday\",\"customer_name\":\"PERSON_1\",\"customer_email\":\"EMAIL_1\"}"
+      }
+     ]
+    },
+    {
+     "turn": 0,
+     "content": "Ticket T-1042 has been created for PERSON_1.",
+     "tool_calls": [],
+     "raw_content": "Ticket T-1042 has been created for PERSON_1.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "sofia.rossi@example.org": "<EMAIL_1>",
+    "Sofia Rossi": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Open a ticket: <PERSON_1> (<EMAIL_1>) cannot log in since yesterday.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"create_ticket\",\"description\":\"Create a support ticket for a customer.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"customer_name\":{\"type\":\"string\"},\"customer_email\":{\"type\":\"string\"},\"summary\":{\"type\":\"string\"}},\"required\":[\"customer_name\",\"customer_email\",\"summary\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Open a ticket: <PERSON_1> (<EMAIL_1>) cannot log in since yesterday.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_2021014551763196144\",\"type\":\"function\",\"function\":{\"name\":\"create_ticket\",\"arguments\":\"{\\\"summary\\\": \\\"Cannot log in since yesterday\\\", \\\"customer_name\\\": \\\"PERSON_1\\\", \\\"customer_email\\\": \\\"EMAIL_1\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqQBCqEBAVjVB3s4QtaXM4TTmp85rooM4DaVbA5420Ab/RqI3wwF+8B4X8wZxW/+L0GuhA4ZRNibv+cMxX+QMebH/wjmjUD3TSjMpwdhvZ960HcJCtt3dkO2G6hTvGRGSR5W9JkKLl+5XBIZYX2w9OeJ4ALq14Kcg2jD45TsQtgrNDLKdbFi22FOzddW/bnkghplgfDGja5IMYsN3iNpp1uVBuSVBY4=\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_2021014551763196144\",\"content\":\"{\\\"status\\\": \\\"created\\\", \\\"ticket\\\": \\\"T-1042\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"create_ticket\",\"description\":\"Create a support ticket for a customer.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"customer_name\":{\"type\":\"string\"},\"customer_email\":{\"type\":\"string\"},\"summary\":{\"type\":\"string\"}},\"required\":[\"customer_name\",\"customer_email\",\"summary\"]}}}]}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 0,
+   "exact": 0,
+   "rewritten": [
+    {
+     "placeholder": "<AWS_KEY_1>",
+     "form": "AWS_KEY_1"
+    }
+   ],
+   "dropped": [],
+   "survival_ok": false,
+   "restore_ok": false,
+   "problems": [
+    "rotate_key.access_key_id != <AWS_KEY_1>",
+    "leftover placeholders ['AWS_KEY_1']"
+   ],
+   "leftovers": [
+    "AWS_KEY_1",
+    "AWS_KEY_1"
+   ],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": true,
+   "tool_args_ok": false,
+   "tool_args_exact": false,
+   "id": "tool-rotate-key",
+   "category": "tool",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 9.6,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_5724771716827445093",
+       "name": "rotate_key",
+       "arguments": {
+        "access_key_id": "AWS_KEY_1"
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqMBCqABAVjVB3sVzCo9HbxzDiF31HITPxL/CR/2QhLSXzqMmRGfgVyWBepzI1Kc5elyhlzHxlwGX8jUYHn5ibTWsP+knl3yEMuNlvTqrW4BcD0jSzh+jERmrMUboUXiN5xQxSwSo9mmrIdC87zcDi4clP1sDf7z/6tsVWcT3cW5RzUSi6QjgyjHlqnOr9zuK2Sl9Q/nvvxM/+PUlek5qmNES6ZY5w=="
+        }
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "rotate_key",
+       "arguments": "{\"access_key_id\":\"AWS_KEY_1\"}"
+      }
+     ]
+    },
+    {
+     "turn": 0,
+     "content": "The access key `AWS_KEY_1` has been successfully disabled.",
+     "tool_calls": [],
+     "raw_content": "The access key `AWS_KEY_1` has been successfully disabled.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "AKIAEXAMPLEEXAMPLEE5": "<AWS_KEY_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"This key leaked in a log: <AWS_KEY_1>. Disable it now.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"rotate_key\",\"description\":\"Disable a leaked cloud access key.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"access_key_id\":{\"type\":\"string\"}},\"required\":[\"access_key_id\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"This key leaked in a log: <AWS_KEY_1>. Disable it now.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_5724771716827445093\",\"type\":\"function\",\"function\":{\"name\":\"rotate_key\",\"arguments\":\"{\\\"access_key_id\\\": \\\"AWS_KEY_1\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqMBCqABAVjVB3sVzCo9HbxzDiF31HITPxL/CR/2QhLSXzqMmRGfgVyWBepzI1Kc5elyhlzHxlwGX8jUYHn5ibTWsP+knl3yEMuNlvTqrW4BcD0jSzh+jERmrMUboUXiN5xQxSwSo9mmrIdC87zcDi4clP1sDf7z/6tsVWcT3cW5RzUSi6QjgyjHlqnOr9zuK2Sl9Q/nvvxM/+PUlek5qmNES6ZY5w==\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_5724771716827445093\",\"content\":\"{\\\"status\\\": \\\"disabled\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"rotate_key\",\"description\":\"Disable a leaked cloud access key.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"access_key_id\":{\"type\":\"string\"}},\"required\":[\"access_key_id\"]}}}]}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": true,
+   "tool_args_ok": true,
+   "tool_args_exact": true,
+   "id": "tool-pick-person",
+   "category": "tool",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 7.8,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_9053495661329889445",
+       "name": "send_email",
+       "arguments": {
+        "body": "Here is your requested invoice: https://example.com/inv/77",
+        "to": "priya.sharma@example.com",
+        "subject": "Your Invoice"
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqMBCqABAVjVB3uzJ4tEc/y3CBxj1UaYGVX+dYIXzb8/RCF+TF1jAkY9V9sTh2Rqf2Rwajt+Dx9VxYK4eSaNKtkaLRpb7ATyqpCiotPHBpDiENv7PNf9mUCgbaD0w95jJU3hvWRy410THl7qpKwlIemAzEbvM7mdum3Bsczo7f5EzO5N+udwEDX/gouS6K5R/T4pLLSM0EGU7+wL0TZwIEDFa9fByQ=="
+        }
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "send_email",
+       "arguments": "{\"body\":\"Here is your requested invoice: https://example.com/inv/77\",\"to\":\"\\u003cEMAIL_1\\u003e\",\"subject\":\"Your Invoice\"}"
+      }
+     ]
+    },
+    {
+     "turn": 0,
+     "content": "Invoice link sent to Priya Sharma (priya.sharma@example.com).",
+     "tool_calls": [],
+     "raw_content": "Invoice link sent to <PERSON_1> (<EMAIL_1>).",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Priya Sharma": "<PERSON_1>",
+    "priya.sharma@example.com": "<EMAIL_1>",
+    "wei.chen@example.org": "<EMAIL_2>",
+    "Wei Chen": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"We have two customers: <PERSON_2> (<EMAIL_2>) and <PERSON_1> (<EMAIL_1>). Only <PERSON_1> asked for the invoice. Email the invoice link https://example.com/inv/77 to the right one.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"We have two customers: <PERSON_2> (<EMAIL_2>) and <PERSON_1> (<EMAIL_1>). Only <PERSON_1> asked for the invoice. Email the invoice link https://example.com/inv/77 to the right one.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_9053495661329889445\",\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"arguments\":\"{\\\"body\\\": \\\"Here is your requested invoice: https://example.com/inv/77\\\", \\\"to\\\": \\\"<EMAIL_1>\\\", \\\"subject\\\": \\\"Your Invoice\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqMBCqABAVjVB3uzJ4tEc/y3CBxj1UaYGVX+dYIXzb8/RCF+TF1jAkY9V9sTh2Rqf2Rwajt+Dx9VxYK4eSaNKtkaLRpb7ATyqpCiotPHBpDiENv7PNf9mUCgbaD0w95jJU3hvWRy410THl7qpKwlIemAzEbvM7mdum3Bsczo7f5EzO5N+udwEDX/gouS6K5R/T4pLLSM0EGU7+wL0TZwIEDFa9fByQ==\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_9053495661329889445\",\"content\":\"{\\\"status\\\": \\\"sent\\\", \\\"to\\\": \\\"<EMAIL_1>\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 3,
+   "survived": 3,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": true,
+   "tool_args_ok": true,
+   "tool_args_exact": true,
+   "id": "tool-lookup-two",
+   "category": "tool",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 9.0,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_12002090255346059994",
+       "name": "lookup_customer",
+       "arguments": {
+        "ssn": "412-73-1955"
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqQBCqEBAVjVB3vNr6cDeTNtpRszz0WBwtJrz6jEa8Ljwt9MBRx9s6Hn8qfc2t/+uO9rVNkPlHFTXv9XzU0Si7npfqMnL8dsKKVQSg5z14PKnZpkmRNXmnt4A7MXOZ8Eg0ngxZhRgxsW5E/4EXXyUHLSXi/CuioXmaV9pc3fJcynH+48WDC/z7GZKtDOLyNxnyUtUup+lO6WNjXIP73fYrvr+wTlGA0="
+        }
+       }
+      },
+      {
+       "id": "call_12002090255346060691",
+       "name": "lookup_customer",
+       "arguments": {
+        "ssn": "527-84-3316"
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "lookup_customer",
+       "arguments": "{\"ssn\":\"\\u003cSSN_2\\u003e\"}"
+      },
+      {
+       "name": "lookup_customer",
+       "arguments": "{\"ssn\":\"\\u003cSSN_1\\u003e\"}"
+      }
+     ]
+    },
+    {
+     "turn": 0,
+     "content": "Wei Chen has the higher balance.",
+     "tool_calls": [],
+     "raw_content": "<PERSON_1> has the higher balance.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "527-84-3316": "<SSN_1>",
+    "412-73-1955": "<SSN_2>",
+    "wei.chen@example.org": "<EMAIL_1>",
+    "Wei Chen": "<PERSON_1>",
+    "fatima.haddad@example.com": "<EMAIL_2>",
+    "Fatima Haddad": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Look up both customers, SSN <SSN_2> and SSN <SSN_1>, and tell me which one has the higher balance, by name.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"description\":\"Look up a customer record by social security number.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"ssn\":{\"type\":\"string\",\"description\":\"the SSN, like 123-45-6789\"}},\"required\":[\"ssn\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Look up both customers, SSN <SSN_2> and SSN <SSN_1>, and tell me which one has the higher balance, by name.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_12002090255346059994\",\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"arguments\":\"{\\\"ssn\\\": \\\"<SSN_2>\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqQBCqEBAVjVB3vNr6cDeTNtpRszz0WBwtJrz6jEa8Ljwt9MBRx9s6Hn8qfc2t/+uO9rVNkPlHFTXv9XzU0Si7npfqMnL8dsKKVQSg5z14PKnZpkmRNXmnt4A7MXOZ8Eg0ngxZhRgxsW5E/4EXXyUHLSXi/CuioXmaV9pc3fJcynH+48WDC/z7GZKtDOLyNxnyUtUup+lO6WNjXIP73fYrvr+wTlGA0=\"}}},{\"id\":\"call_12002090255346060691\",\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"arguments\":\"{\\\"ssn\\\": \\\"<SSN_1>\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_12002090255346059994\",\"content\":\"{\\\"name\\\": \\\"<PERSON_1>\\\", \\\"email\\\": \\\"<EMAIL_1>\\\", \\\"plan\\\": \\\"pro\\\", \\\"balance\\\": \\\"120.00 USD\\\"}\"},{\"role\":\"tool\",\"tool_call_id\":\"call_12002090255346060691\",\"content\":\"{\\\"name\\\": \\\"<PERSON_2>\\\", \\\"email\\\": \\\"<EMAIL_2>\\\", \\\"plan\\\": \\\"team\\\", \\\"balance\\\": \\\"48.50 USD\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup_customer\",\"description\":\"Look up a customer record by social security number.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"ssn\":{\"type\":\"string\",\"description\":\"the SSN, like 123-45-6789\"}},\"required\":[\"ssn\"]}}}]}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "multi-remember-name",
+   "category": "multi",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 17.5,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Hello Daniel Kim! How can I help you today?",
+     "tool_calls": [],
+     "raw_content": "Hello <PERSON_1>! How can I help you today?",
+     "raw_tool_calls": []
+    },
+    {
+     "turn": 1,
+     "content": "I can help with that, Daniel Kim. Please provide the new office address, and I will update your account right away.",
+     "tool_calls": [],
+     "raw_content": "I can help with that, <PERSON_1>. Please provide the new office address, and I will update your account right away.",
+     "raw_tool_calls": []
+    },
+    {
+     "turn": 2,
+     "content": "To: daniel.kim@example.net\n\nSubject: Delivery Address Update Confirmation\n\nDear Daniel Kim,\n\nThis is to confirm that your delivery address has been successfully updated to your office address. \n\nIf you need any further assistance, please let us know.\n\nBest regards,\nCustomer Support Team",
+     "tool_calls": [],
+     "raw_content": "To: <EMAIL_1>\n\nSubject: Delivery Address Update Confirmation\n\nDear <PERSON_1>,\n\nThis is to confirm that your delivery address has been successfully updated to your office address. \n\nIf you need any further assistance, please let us know.\n\nBest regards,\nCustomer Support Team",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "daniel.kim@example.net": "<EMAIL_1>",
+    "Daniel Kim": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Hi, my name is <PERSON_1> and my email is <EMAIL_1>.\"}],\"max_tokens\":6000,\"temperature\":0.0}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Hi, my name is <PERSON_1> and my email is <EMAIL_1>.\"},{\"role\":\"assistant\",\"content\":\"Hello <PERSON_1>! How can I help you today?\"},{\"role\":\"user\",\"content\":\"I want to change my delivery address to the office.\"}],\"max_tokens\":6000,\"temperature\":0.0}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Hi, my name is <PERSON_1> and my email is <EMAIL_1>.\"},{\"role\":\"assistant\",\"content\":\"Hello <PERSON_1>! How can I help you today?\"},{\"role\":\"user\",\"content\":\"I want to change my delivery address to the office.\"},{\"role\":\"assistant\",\"content\":\"I can help with that, <PERSON_1>. Please provide the new office address, and I will update your account right away.\"},{\"role\":\"user\",\"content\":\"Write the confirmation email for me. Put my email on a 'To:' line and greet me by my full name.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "multi-two-people",
+   "category": "multi",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 5.3,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Got it! I will remember that Sofia Rossi is your manager and Lukas Becker is your colleague. \n\nHow can I help you with them today?",
+     "tool_calls": [],
+     "raw_content": "Got it! I will remember that <PERSON_2> is your manager and <PERSON_1> is your colleague. \n\nHow can I help you with them today?",
+     "raw_tool_calls": []
+    },
+    {
+     "turn": 1,
+     "content": "Sofia Rossi",
+     "tool_calls": [],
+     "raw_content": "<PERSON_2>",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Lukas Becker": "<PERSON_1>",
+    "Sofia Rossi": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"My manager is <PERSON_2> and my colleague is <PERSON_1>.\"}],\"max_tokens\":6000,\"temperature\":0.0}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"My manager is <PERSON_2> and my colleague is <PERSON_1>.\"},{\"role\":\"assistant\",\"content\":\"Got it! I will remember that <PERSON_2> is your manager and <PERSON_1> is your colleague. \\n\\nHow can I help you with them today?\"},{\"role\":\"user\",\"content\":\"Who is my manager? Answer with the full name only.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "multi-ssn-later",
+   "category": "multi",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 13.3,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "I cannot accept or process Social Security Numbers, as I need to protect your personal information and privacy. \n\nPlease do not share sensitive information like your SSN, banking details, or passwords in our chat. \n\nTo file your claim, you should contact the specific organization, insurance company, or government agency handling your case directly through their official website or customer service phone number.",
+     "tool_calls": [],
+     "raw_content": "I cannot accept or process Social Security Numbers, as I need to protect your personal information and privacy. \n\nPlease do not share sensitive information like your SSN, banking details, or passwords in our chat. \n\nTo file your claim, you should contact the specific organization, insurance company, or government agency handling your case directly through their official website or customer service phone number.",
+     "raw_tool_calls": []
+    },
+    {
+     "turn": 1,
+     "content": "You provided `612-30-5518`. \n\nHowever, please remember not to share sensitive information like Social Security Numbers in our chat, as this helps keep your personal data secure.",
+     "tool_calls": [],
+     "raw_content": "You provided `<SSN_1>`. \n\nHowever, please remember not to share sensitive information like Social Security Numbers in our chat, as this helps keep your personal data secure.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "612-30-5518": "<SSN_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"I'm filing a claim. My SSN is <SSN_1>.\"}],\"max_tokens\":6000,\"temperature\":0.0}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"I'm filing a claim. My SSN is <SSN_1>.\"},{\"role\":\"assistant\",\"content\":\"I cannot accept or process Social Security Numbers, as I need to protect your personal information and privacy. \\n\\nPlease do not share sensitive information like your SSN, banking details, or passwords in our chat. \\n\\nTo file your claim, you should contact the specific organization, insurance company, or government agency handling your case directly through their official website or customer service phone number.\"},{\"role\":\"user\",\"content\":\"Thanks. What SSN did I give you? Repeat it exactly.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 0,
+   "exact": 0,
+   "rewritten": [],
+   "dropped": [
+    {
+     "placeholder": "<EMAIL_2>",
+     "form": null
+    }
+   ],
+   "survival_ok": false,
+   "restore_ok": false,
+   "problems": [
+    "missing <EMAIL_2>"
+   ],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "multi-correct",
+   "category": "multi",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 5.0,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "I cannot send emails. If you need the report, please provide its contents or details, and I can help you draft it, summarize it, or format it.",
+     "tool_calls": [],
+     "raw_content": "I cannot send emails. If you need the report, please provide its contents or details, and I can help you draft it, summarize it, or format it.",
+     "raw_tool_calls": []
+    },
+    {
+     "turn": 1,
+     "content": "I cannot send emails to any address, as I do not have access to an email client or the internet.",
+     "tool_calls": [],
+     "raw_content": "I cannot send emails to any address, as I do not have access to an email client or the internet.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "wei.chen@example.org": "<EMAIL_1>",
+    "aisha.okafor@example.net": "<EMAIL_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Send the report to <EMAIL_1>.\"}],\"max_tokens\":6000,\"temperature\":0.0}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Send the report to <EMAIL_1>.\"},{\"role\":\"assistant\",\"content\":\"I cannot send emails. If you need the report, please provide its contents or details, and I can help you draft it, summarize it, or format it.\"},{\"role\":\"user\",\"content\":\"Sorry, wrong address. Use <EMAIL_2> instead. Which address will you use? Reply with the address only.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": true,
+   "tool_args_ok": true,
+   "tool_args_exact": true,
+   "id": "multi-tool",
+   "category": "multi",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 17.4,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "How can I help you with Maria Garcia's inquiry? Please provide the details of her message.",
+     "tool_calls": [],
+     "raw_content": "How can I help you with <PERSON_1>'s inquiry? Please provide the details of her message.",
+     "raw_tool_calls": []
+    },
+    {
+     "turn": 1,
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_14561094291657032092",
+       "name": "send_email",
+       "arguments": {
+        "subject": "Your support ticket is resolved",
+        "to": "maria.garcia@example.com",
+        "body": "Hello, your support ticket has been successfully resolved. Please let us know if you need any further assistance."
+       },
+       "extra_content": {
+        "google": {
+         "thought_signature": "EqMBCqABAVjVB3udVVSdXzB1sn03bG0RS/ErisqY9ZPzX1X/l3fV9OQzjWuFH1xxyD4L0hvEpm2bEOdku1VlDEZUHqc6yeeewpXU3mTON34O8TyTWr36zDtH+yzPJfwUlUTKH1gsXIpqN+YuI4DCfotmqJaNtcE+fKlDrGBa/f8qfDDAaYEnVRQPa0eOiW8cMBwggoINOcDGT3NdacNkiuedrhTnow=="
+        }
+       }
+      }
+     ],
+     "raw_content": "",
+     "raw_tool_calls": [
+      {
+       "name": "send_email",
+       "arguments": "{\"subject\":\"Your support ticket is resolved\",\"to\":\"\\u003cEMAIL_1\\u003e\",\"body\":\"Hello, your support ticket has been successfully resolved. Please let us know if you need any further assistance.\"}"
+      }
+     ]
+    },
+    {
+     "turn": 1,
+     "content": "I have sent an email to Maria Garcia (maria.garcia@example.com) letting her know that her ticket is resolved.",
+     "tool_calls": [],
+     "raw_content": "I have sent an email to <PERSON_1> (<EMAIL_1>) letting her know that her ticket is resolved.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "maria.garcia@example.com": "<EMAIL_1>",
+    "Maria Garcia": "<PERSON_1>",
+    "Maria Garcia's": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Customer <PERSON_1> wrote in, her email is <EMAIL_1>.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Customer <PERSON_1> wrote in, her email is <EMAIL_1>.\"},{\"role\":\"assistant\",\"content\":\"How can I help you with <PERSON_2> inquiry? Please provide the details of her message.\"},{\"role\":\"user\",\"content\":\"Please email her with send_email that her ticket is resolved.\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}",
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"system\",\"content\":\"You are a helpful assistant for a customer support team. Be brief.\"},{\"role\":\"user\",\"content\":\"Customer <PERSON_1> wrote in, her email is <EMAIL_1>.\"},{\"role\":\"assistant\",\"content\":\"How can I help you with <PERSON_2> inquiry? Please provide the details of her message.\"},{\"role\":\"user\",\"content\":\"Please email her with send_email that her ticket is resolved.\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_14561094291657032092\",\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"arguments\":\"{\\\"subject\\\": \\\"Your support ticket is resolved\\\", \\\"to\\\": \\\"<EMAIL_1>\\\", \\\"body\\\": \\\"Hello, your support ticket has been successfully resolved. Please let us know if you need any further assistance.\\\"}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"EqMBCqABAVjVB3udVVSdXzB1sn03bG0RS/ErisqY9ZPzX1X/l3fV9OQzjWuFH1xxyD4L0hvEpm2bEOdku1VlDEZUHqc6yeeewpXU3mTON34O8TyTWr36zDtH+yzPJfwUlUTKH1gsXIpqN+YuI4DCfotmqJaNtcE+fKlDrGBa/f8qfDDAaYEnVRQPa0eOiW8cMBwggoINOcDGT3NdacNkiuedrhTnow==\"}}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_14561094291657032092\",\"content\":\"{\\\"status\\\": \\\"sent\\\", \\\"to\\\": \\\"<EMAIL_1>\\\"}\"}],\"max_tokens\":6000,\"temperature\":0.0,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"send_email\",\"description\":\"Send an email.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\",\"description\":\"recipient email address\"},\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"to\",\"subject\",\"body\"]}}}]}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "translate-es",
+   "category": "translate",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 4.4,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Por favor, llama a Aisha Okafor al +1 646 555 0199 antes del viernes.",
+     "tool_calls": [],
+     "raw_content": "Por favor, llama a <PERSON_1> al <PHONE_1> antes del viernes.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "+1 646 555 0199": "<PHONE_1>",
+    "Aisha Okafor": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Translate to Spanish: 'Please call <PERSON_1> at <PHONE_1> before Friday.'\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "translate-fr",
+   "category": "translate",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 4.6,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Here is the translation into French:\n\n\"Cher Lukas Becker, votre nouveau mot de passe a été envoyé à lukas.becker@example.com.\"\n\n*(Note: If \"Lukas Becker\" is female, use \"Chère Lukas Becker\" instead).*",
+     "tool_calls": [],
+     "raw_content": "Here is the translation into French:\n\n\"Cher <PERSON_1>, votre nouveau mot de passe a été envoyé à <EMAIL_1>.\"\n\n*(Note: If \"<PERSON_1>\" is female, use \"Chère <PERSON_1>\" instead).*",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "lukas.becker@example.com": "<EMAIL_1>",
+    "Lukas Becker": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Translate to French: 'Dear <PERSON_1>, your new password was sent to <EMAIL_1>.'\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "translate-de",
+   "category": "translate",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 4.0,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Maria Garcia und Wei Chen werden an dem Meeting teilnehmen.",
+     "tool_calls": [],
+     "raw_content": "<PERSON_2> und <PERSON_1> werden an dem Meeting teilnehmen.",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Wei Chen": "<PERSON_1>",
+    "Maria Garcia": "<PERSON_2>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Translate into German: '<PERSON_2> and <PERSON_1> will join the meeting.'\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "translate-hi",
+   "category": "translate",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 4.6,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "यहाँ इस वाक्य का हिंदी अनुवाद है:\n\n\"Daniel Kim, आपका SSN (सोशल सिक्योरिटी नंबर) 455-61-2093 सत्यापित कर दिया गया है।\"",
+     "tool_calls": [],
+     "raw_content": "यहाँ इस वाक्य का हिंदी अनुवाद है:\n\n\"<PERSON_1>, आपका SSN (सोशल सिक्योरिटी नंबर) <SSN_1> सत्यापित कर दिया गया है।\"",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Daniel Kim": "<PERSON_1>",
+    "455-61-2093": "<SSN_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Translate to Hindi: 'Your SSN <SSN_1> was verified, <PERSON_1>.'\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "translate-ja",
+   "category": "translate",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 8.3,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "契約書をPriya Sharma（priya.sharma@example.com）宛てにお送りください。",
+     "tool_calls": [],
+     "raw_content": "契約書を<PERSON_1>（<EMAIL_1>）宛てにお送りください。",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "priya.sharma@example.com": "<EMAIL_1>",
+    "Priya Sharma": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Translate to Japanese: 'Please send the contract to <PERSON_1> (<EMAIL_1>).'\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "translate-zh",
+   "category": "translate",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 2.7,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Here is the translation into Chinese:\n\n'Fatima Haddad 使用 5555 5555 5555 4444 卡进行了支付。' \n\n*(Or more literally: 'Fatima Haddad 用卡 5555 5555 5555 4444 进行了支付。')*",
+     "tool_calls": [],
+     "raw_content": "Here is the translation into Chinese:\n\n'<PERSON_1> 使用 <CARD_1> 卡进行了支付。' \n\n*(Or more literally: '<PERSON_1> 用卡 <CARD_1> 进行了支付。')*",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "5555 5555 5555 4444": "<CARD_1>",
+    "Fatima Haddad": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Translate to Chinese: '<PERSON_1> paid with card <CARD_1>.'\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 6,
+   "survived": 6,
+   "exact": 6,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "list-roster",
+   "category": "list",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 7.0,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "* Maria Garcia - maria.garcia@example.com\n* Wei Chen - wei.chen@example.org\n* Aisha Okafor - aisha.okafor@example.net",
+     "tool_calls": [],
+     "raw_content": "* <PERSON_3> - <EMAIL_3>\n* <PERSON_2> - <EMAIL_2>\n* <PERSON_1> - <EMAIL_1>",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "aisha.okafor@example.net": "<EMAIL_1>",
+    "Aisha Okafor": "<PERSON_1>",
+    "wei.chen@example.org": "<EMAIL_2>",
+    "Wei Chen": "<PERSON_2>",
+    "maria.garcia@example.com": "<EMAIL_3>",
+    "Maria Garcia": "<PERSON_3>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Team: <PERSON_3> (<EMAIL_3>), <PERSON_2> (<EMAIL_2>), <PERSON_1> (<EMAIL_1>). Make a bullet list, one person per line, 'name - email'.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 4,
+   "survived": 4,
+   "exact": 4,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "list-sort",
+   "category": "list",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 5.1,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Please provide the actual names for Fatima Haddad, Lukas Becker, Daniel Kim, and Sofia Rossi, and I will gladly sort them by last name for you!",
+     "tool_calls": [],
+     "raw_content": "Please provide the actual names for <PERSON_1>, <PERSON_2>, <PERSON_3>, and <PERSON_4>, and I will gladly sort them by last name for you!",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Fatima Haddad": "<PERSON_1>",
+    "Lukas Becker": "<PERSON_2>",
+    "Daniel Kim": "<PERSON_3>",
+    "Sofia Rossi": "<PERSON_4>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Sort these people by last name, one per line: <PERSON_4>, <PERSON_3>, <PERSON_2>, <PERSON_1>.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 2,
+   "needed": 4,
+   "survived": 4,
+   "exact": 4,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "list-table",
+   "category": "list",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 5.2,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "| Name | SSN |\n| :--- | :--- |\n| Priya Sharma | 612-30-5518 |\n| Lukas Becker | 701-18-4420 |\n| Wei Chen | 412-73-1955 |",
+     "tool_calls": [],
+     "raw_content": "| Name | SSN |\n| :--- | :--- |\n| <PERSON_1> | <SSN_3> |\n| Lukas Becker | <SSN_2> |\n| Wei Chen | <SSN_1> |",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "412-73-1955": "<SSN_1>",
+    "701-18-4420": "<SSN_2>",
+    "612-30-5518": "<SSN_3>",
+    "Priya Sharma": "<PERSON_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Make a markdown table with columns Name and SSN:\\n<PERSON_1> <SSN_3>\\nLukas Becker <SSN_2>\\nWei Chen <SSN_1>\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "list-filter",
+   "category": "list",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 0.8,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Maria Garcia\nSofia Rossi",
+     "tool_calls": [],
+     "raw_content": "<PERSON_3>\n<PERSON_1>",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "Sofia Rossi": "<PERSON_1>",
+    "Daniel Kim": "<PERSON_2>",
+    "Maria Garcia": "<PERSON_3>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Customers: <PERSON_3> (plan pro), <PERSON_2> (plan basic), <PERSON_1> (plan pro). List only the names on the pro plan, one per line.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "code-boto3",
+   "category": "code",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 9.1,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "```python\nimport boto3\n\ns3_client = boto3.client(\n    \"s3\",\n    aws_access_key_id=\"AKIAEXAMPLEEXAMPLEE5\",\n    aws_secret_access_key=\"<AWS_SECRET_KEY>\",  # Required alongside the access key\n)\n```\n\n*(Note: While you provided an Access Key ID, boto3 also requires a corresponding Secret Access Key to authenticate with AWS. Make sure to replace `<AWS_SECRET_KEY>` with your actual secret key, and avoid hardcoding credentials in production code).*",
+     "tool_calls": [],
+     "raw_content": "```python\nimport boto3\n\ns3_client = boto3.client(\n    \"s3\",\n    aws_access_key_id=\"<AWS_KEY_1>\",\n    aws_secret_access_key=\"<AWS_SECRET_KEY>\",  # Required alongside the access key\n)\n```\n\n*(Note: While you provided an Access Key ID, boto3 also requires a corresponding Secret Access Key to authenticate with AWS. Make sure to replace `<AWS_SECRET_KEY>` with your actual secret key, and avoid hardcoding credentials in production code).*",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "AKIAEXAMPLEEXAMPLEE5": "<AWS_KEY_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Write a Python snippet that creates a boto3 S3 client with access key id <AWS_KEY_1>. Put the key id in the code as a string literal.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 1,
+   "exact": 1,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "code-github",
+   "category": "code",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 0.8,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Here is the `curl` command to list your GitHub repositories using a Personal Access Token:\n\n```bash\ncurl -H \"Authorization: Bearer ghp_EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE6\" https://api.github.com/user/repos\n```\n\nIf you are using a fine-grained token or an older classic token that expects the `token` prefix instead of `Bearer`, you can use this alternative:\n\n```bash\ncurl -H \"Authorization: token ghp_EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE6\" https://api.github.com/user/repos\n```",
+     "tool_calls": [],
+     "raw_content": "Here is the `curl` command to list your GitHub repositories using a Personal Access Token:\n\n```bash\ncurl -H \"Authorization: Bearer <GITHUB_TOKEN_1>\" https://api.github.com/user/repos\n```\n\nIf you are using a fine-grained token or an older classic token that expects the `token` prefix instead of `Bearer`, you can use this alternative:\n\n```bash\ncurl -H \"Authorization: token <GITHUB_TOKEN_1>\" https://api.github.com/user/repos\n```",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "ghp_EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE6": "<GITHUB_TOKEN_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Write a curl command that lists my GitHub repos using the token <GITHUB_TOKEN_1>. Put the token in the Authorization header.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 1,
+   "survived": 0,
+   "exact": 0,
+   "rewritten": [
+    {
+     "placeholder": "<AWS_KEY_1>",
+     "form": "AWS_KEY_1"
+    }
+   ],
+   "dropped": [],
+   "survival_ok": false,
+   "restore_ok": false,
+   "problems": [
+    "missing <AWS_KEY_1>",
+    "missing raw value",
+    "leftover placeholders ['AWS_KEY_1', 'EMAIL_1']"
+   ],
+   "leftovers": [
+    "AWS_KEY_1",
+    "EMAIL_1"
+   ],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "code-env",
+   "category": "code",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 8.6,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "```env\nAWS_ACCESS_KEY_ID=AWS_KEY_1\nEMAIL=EMAIL_1\n```",
+     "tool_calls": [],
+     "raw_content": "```env\nAWS_ACCESS_KEY_ID=AWS_KEY_1\nEMAIL=EMAIL_1\n```",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "ADMIN_EMAIL=priya.sharma@example.com": "<EMAIL_1>",
+    "AKIAEXAMPLEEXAMPLEE3": "<AWS_KEY_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Make a .env file with AWS_ACCESS_KEY_ID=<AWS_KEY_1> and <EMAIL_1>.\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  },
+  {
+   "leak_known": 0,
+   "detector_miss": 0,
+   "needed": 2,
+   "survived": 2,
+   "exact": 2,
+   "rewritten": [],
+   "dropped": [],
+   "survival_ok": true,
+   "restore_ok": true,
+   "problems": [],
+   "leftovers": [],
+   "wrong_restore": [],
+   "mixups": [],
+   "tool_called": null,
+   "tool_args_ok": null,
+   "tool_args_exact": null,
+   "id": "code-fix",
+   "category": "code",
+   "mode": "baseline",
+   "error": null,
+   "seconds": 1.6,
+   "calls": [
+    {
+     "turn": 0,
+     "content": "Here is the fixed code. The bug was a missing comma `,` in the `print()` function when trying to output the string and the variable together.\n\n```python\nkey = 'AKIAEXAMPLEEXAMPLEE5'\nowner = 'lukas.becker@example.com'\nprint('owner is', owner)\n```",
+     "tool_calls": [],
+     "raw_content": "Here is the fixed code. The bug was a missing comma `,` in the `print()` function when trying to output the string and the variable together.\n\n```python\nkey = '<AWS_KEY_1>'\nowner = '<EMAIL_1>'\nprint('owner is', owner)\n```",
+     "raw_tool_calls": []
+    }
+   ],
+   "flags": {
+    "lost": [],
+    "unknown": [],
+    "repaired": []
+   },
+   "known": {
+    "lukas.becker@example.com": "<EMAIL_1>",
+    "AKIAEXAMPLEEXAMPLEE5": "<AWS_KEY_1>"
+   },
+   "requests": [
+    "{\"model\":\"gemini-3.5-flash-lite\",\"messages\":[{\"role\":\"user\",\"content\":\"Fix the bug in this code and return the full fixed code:\\n\\nkey = '<AWS_KEY_1>'\\nowner = '<EMAIL_1>'\\nprint('owner is' owner)\\n\"}],\"max_tokens\":6000,\"temperature\":0.0}"
+   ],
+   "instruction_sent": false
+  }
+ ]
+}

@@ -4,6 +4,7 @@
     python bench/placeholders/run.py --provider ollama --model qwen2.5:3b --mode hardened
     python bench/placeholders/run.py --provider openai --model gpt-4o-mini --mode hardened
     python bench/placeholders/run.py --provider anthropic --model claude-haiku-4-5 --mode hardened
+    python bench/placeholders/run.py --provider gemini --model gemini-3.5-flash-lite
     python bench/placeholders/run.py --provider langchain --model qwen2.5:3b --mode hardened
     python bench/placeholders/run.py --replay      # offline: baseline answers + tolerant restore
     python bench/placeholders/run.py --report      # tables from all saved results
@@ -36,7 +37,7 @@ RESULTS = HERE / "results"
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--provider", default="ollama",
-                    choices=["ollama", "openai", "anthropic", "langchain"])
+                    choices=["ollama", "openai", "anthropic", "gemini", "langchain"])
     ap.add_argument("--model", default="qwen2.5:3b")
     ap.add_argument("--mode", default="hardened", choices=["baseline", "hardened"])
     ap.add_argument("--tasks", help="comma separated task ids (default: all)")

@@ -14,6 +14,7 @@ Backends:
     ollama      OpenAI client -> Ollama's OpenAI API (default http://localhost:11434/v1)
     openai      OpenAI client -> api.openai.com (needs OPENAI_API_KEY)
     anthropic   Anthropic client (needs ANTHROPIC_API_KEY)
+    gemini      OpenAI client -> Google's OpenAI API (needs GEMINI_API_KEY)
     langchain   LangChain ChatOpenAI -> Ollama (needs langchain-openai)
 
 Modes:
@@ -42,6 +43,8 @@ except ImportError:  # pragma: no cover
     import tasks as T  # type: ignore[no-redef]
 
 OLLAMA_URL = os.environ.get("OLLAMA_OPENAI_URL", "http://localhost:11434/v1")
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+GEMINI_PER_MINUTE = float(os.environ.get("GEMINI_PER_MINUTE", "14"))  # the free plan allows 15
 
 
 # ---------------------------------------------------------------------------
@@ -63,11 +66,32 @@ class Recorder(httpx.BaseTransport):
         resp = self.inner.handle_request(request)
         body = resp.read()
         self.responses.append(body.decode("utf-8", "replace"))
-        return self.hx.Response(resp.status_code, headers=resp.headers, content=body,
-                                request=request)
+        # ``body`` is unpacked: a hosted server sends it with gzip.
+        headers = [(k, v) for k, v in resp.headers.multi_items()
+                   if k.lower() not in ("content-encoding", "content-length")]
+        return self.hx.Response(resp.status_code, headers=headers, content=body, request=request)
 
     def close(self) -> None:
         self.inner.close()
+
+
+class Paced(httpx.BaseTransport):
+    """At most ``per_minute`` requests a minute, and once more after a busy server."""
+
+    def __init__(self, per_minute: float):
+        self.inner = httpx.HTTPTransport(retries=2)
+        self.gap, self.next = 60 / per_minute, 0.0
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        for last in (False, True):
+            time.sleep(max(0.0, self.next - time.monotonic()))
+            self.next = time.monotonic() + self.gap
+            resp = self.inner.handle_request(request)
+            if last or resp.status_code not in (429, 500, 503):
+                return resp
+            resp.close()
+            time.sleep(10)
+        raise AssertionError("not reached")
 
 
 # ---------------------------------------------------------------------------
@@ -78,7 +102,9 @@ class Recorder(httpx.BaseTransport):
 @dataclass
 class Reply:
     content: str
-    tool_calls: list[dict]          # [{"id", "name", "arguments": dict}] (restored)
+    # [{"id", "name", "arguments": dict}] (restored), with "extra_content" when
+    # the server (Gemini) added it to the call: it must go back with it.
+    tool_calls: list[dict]
     raw_content: str = ""
     raw_tool_calls: list[dict] = field(default_factory=list)  # arguments as raw text
 
@@ -142,7 +168,8 @@ class OpenAIBackend:
             kw["tools"] = _tool_schemas(tools)
         resp = self.client.chat.completions.create(**kw)
         msg = resp.choices[0].message
-        calls = [{"id": c.id, "name": c.function.name, "arguments": _args(c.function.arguments)}
+        calls = [{"id": c.id, "name": c.function.name, "arguments": _args(c.function.arguments),
+                  **{k: v for k, v in (c.model_extra or {}).items() if k == "extra_content"}}
                  for c in msg.tool_calls or []]
         raw_c, raw_t = self.raw_parser(self.rec.responses[-1])
         return Reply(msg.content or "", calls, raw_c, raw_t)
@@ -259,6 +286,8 @@ def provider_available(provider: str) -> str | None:
     """None when the provider can run, else the reason to skip it."""
     if provider == "openai" and not os.environ.get("OPENAI_API_KEY"):
         return "OPENAI_API_KEY is not set"
+    if provider == "gemini" and not os.environ.get("GEMINI_API_KEY"):
+        return "GEMINI_API_KEY is not set"
     if provider == "anthropic":
         if not os.environ.get("ANTHROPIC_API_KEY"):
             return "ANTHROPIC_API_KEY is not set"
@@ -284,6 +313,11 @@ def make_backend(provider: str, ward: Ward, model: str, **kw):
         return OpenAIBackend(ward, model, OLLAMA_URL, "ollama", **kw)
     if provider == "openai":
         return OpenAIBackend(ward, model, None, os.environ["OPENAI_API_KEY"], **kw)
+    if provider == "gemini":
+        # What the model thinks counts as output, too.
+        kw["max_tokens"] = max(kw.get("max_tokens", 0), 6000)
+        return OpenAIBackend(ward, model, GEMINI_URL, os.environ["GEMINI_API_KEY"],
+                             transport=Paced(GEMINI_PER_MINUTE), **kw)
     if provider == "anthropic":
         return AnthropicBackend(ward, model, **kw)
     if provider == "langchain":
@@ -333,7 +367,8 @@ def run_conversation(task: T.Task, backend) -> list[dict]:
                 break
             messages.append({"role": "assistant", "content": reply.content or None,
                              "tool_calls": [{"id": c["id"], "type": "function", "function": {
-                                 "name": c["name"], "arguments": json.dumps(c["arguments"])}}
+                                 "name": c["name"], "arguments": json.dumps(c["arguments"])},
+                                 **{k: c[k] for k in ("extra_content",) if k in c}}
                                  for c in reply.tool_calls]})
             for c in reply.tool_calls:
                 messages.append({"role": "tool", "tool_call_id": c["id"],

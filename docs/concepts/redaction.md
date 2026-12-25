@@ -108,6 +108,22 @@ would carry the real value out as soon as the answer is shown. The model span
 gets `taintward.placeholders.blocked`. `TAINTWARD_RESTORE_IN_URLS=1` turns
 this protection off.
 
+Taintward looks at the text as the model wrote it, and then at the text with
+the real values in it. A value can be a part of the address, too: in
+`<IP_1>/?d=<SSN_1>` the first value makes the second one part of a link.
+
+A few harmless texts look like a link and also keep their placeholder, for
+example a file name with two more parts (`<PERSON_1>.2024.pdf`).
+
+### JSON stays as it was written
+
+In tool call arguments, and in an answer in JSON, only the placeholders
+change: the spaces, the order of the keys and numbers such as `1.10` stay. A
+value with a quote or a line break is escaped, so the JSON stays valid.
+Placeholders used as keys are restored, too. In an answer that somebody may
+read as text, a space is added before a string when a link would otherwise go
+on into it.
+
 ### What placeholders still show
 
 - the type of data (`<SSN_1>` says an SSN was shared);

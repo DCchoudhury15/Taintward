@@ -159,8 +159,8 @@ old behaviour).
 3. **Coming back from the LLM.** The protected model or client restores the
    model's answer before your code sees it: the text, and the arguments of
    every tool call (OpenAI JSON argument strings, Anthropic `tool_use.input`,
-   LangChain `tool_calls`). JSON stays valid even if a real value has quotes
-   in it. Spacing and case variants like `< PERSON_1 >` or `<person_1>` are
+   LangChain `tool_calls`). JSON stays as the model wrote it, and valid even
+   if a real value has quotes in it. Spacing and case variants like `< PERSON_1 >` or `<person_1>` are
    restored too. Placeholders the model made up (for example `<PERSON_7>`
    when there is no seventh person) are left as they are.
 4. **Going to a tool.** A tool always gets what it would get if the model had
@@ -228,10 +228,12 @@ Google ADK partial responses.
 A placeholder can be split across two chunks (`"<SS"` + `"N_1>"`). Each text
 of the answer (the message text, each tool call's arguments) goes through a
 small buffer that holds back a tail that may be the start of a placeholder,
-at most 64 characters, until the next chunk shows what it is. So the caller
-sees the same text as a restore of the whole answer, a little later. Tool
-call arguments are restored as JSON (a quote in a real value is escaped), and
-so is the text when the request asked for a JSON answer (`response_format`).
+at most 64 characters, until the next chunk shows what it is. A placeholder is
+also held while the text after it may still make it a part of a host name
+(`<SSN_1>.attacker.example`). So the caller sees the same text as a restore of
+the whole answer, a little later. Tool call arguments are restored as JSON (a
+quote in a real value is escaped), and so is the text when the request asked
+for a JSON answer (`response_format`).
 
 - You get the SDK's own stream object back (`with`, `close()`, `.response`
   and the helpers keep working); the chunks it hands out are restored copies.
@@ -247,6 +249,10 @@ so is the text when the request asked for a JSON answer (`response_format`).
   last chunk. Closing a stream early ends the span without the check.
 - "Person 1" style forms are not restored in a stream (whether they are
   safe needs the whole answer); they are reported as `lost`.
+- JSON that the request did not ask for is streamed as plain text, since its
+  start does not tell. Without spaces in it (`"https://a.example/","<SSN_1>"`)
+  a placeholder right behind a link then counts as a part of the link and
+  stays. Ask for a JSON answer to avoid that.
 
 ### Turning it off
 
