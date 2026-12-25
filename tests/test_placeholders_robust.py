@@ -514,7 +514,6 @@ def test_langchain_instruction_and_tolerant_restore(otel):
 BENCH = Path(__file__).resolve().parent.parent / "bench" / "placeholders"
 
 
-@needs_openai
 def test_harness_reads_a_packed_answer():
     """A hosted server answers with gzip. The harness handed the unpacked
     answer on with the header that says it is packed: every call failed."""
@@ -534,6 +533,7 @@ def test_harness_reads_a_packed_answer():
     assert rec.responses == ['{"ok": 1}']
 
 
+@needs_openai
 def test_harness_smoke_with_fake_model():
     import httpx
     sys.path.insert(0, str(BENCH))
