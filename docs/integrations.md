@@ -155,7 +155,8 @@ old behaviour).
    memory for the run (`taintward.run(...)`). It is never sent to the
    provider, never written to a span, and it is cleared when the run ends.
    Outside `run()`, each LLM call gets its own fresh map, so two users never
-   share one.
+   share one. When a conversation goes on, each value keeps its number, see
+   [Long conversations](#long-conversations).
 3. **Coming back from the LLM.** The protected model or client restores the
    model's answer before your code sees it: the text, and the arguments of
    every tool call (OpenAI JSON argument strings, Anthropic `tool_use.input`,
@@ -194,8 +195,28 @@ masked because the map saw that name earlier in the run.
 
 ### Long conversations
 
-For a conversation that spans many runs (a chat app), pass a vault and a
-conversation id:
+A model can know placeholders that a request does not show: from its own
+hidden reasoning, or from messages that your app has left out since then. If
+`<EMAIL_1>` meant Bob there and means Carol now, the answer names the wrong
+person. So in a conversation that goes on, a value keeps its number and no
+other value gets it.
+
+In the same process this works without any setup, also in a later `run()`,
+when old messages are left out, and when OpenAI keeps the messages and your
+app sends only their ids. To do that, the process remembers for each answer
+which value had which placeholder:
+
+- For most answers it keeps only a hash of each value, made with a random key
+  that is never stored.
+- When the provider keeps the conversation (`previous_response_id`,
+  `conversation`, message threads, Google's `previous_interaction_id`), your
+  next request does not have the old values in it. Then the process keeps the
+  values themselves, in memory only, and drops the oldest first.
+
+After a restart, or when the next request goes to another process, that memory
+is gone. A placeholder that nobody can read then stays in the answer, and new
+values get other numbers, so you never get the value of another person. To get
+the real values there too, pass a vault and a conversation id:
 
 ```python
 from taintward.sdk.vault import get_vault
@@ -216,6 +237,26 @@ The placeholders are stored through the normal vault API (encrypted at rest
 with `SQLiteVault`). Vault keys hold only keyed hashes (HMAC) of the value and
 the conversation id, never the value itself. Each entry is tagged with the
 conversation, so `PlaceholderMap.forget_conversation()` erases all of them.
+
+A run with a conversation id reads the values of that conversation once, at
+its start. When the vault cannot be reached, the request fails.
+
+**Claude and thinking.** Claude signs its thinking blocks together with
+everything before them. The newest models refuse a request when an earlier
+message is not what it was. Taintward sends each message the same way again,
+so such conversations work. Two limits:
+
+- A value that is recognized only later is not replaced in a message that was
+  already sent.
+- With the plain clients, another process does not know what the model wrote in
+  an answer. If the model made up a value in front of its thinking, the
+  request can be refused there. Leave out the old thinking blocks, or ask the
+  API to drop them (`thinking.block_binding`, see Anthropic's documentation).
+
+**Summaries.** When the API writes a summary of a long conversation
+(compaction), Claude's goes back exactly as the model wrote it. OpenAI encrypts
+its summaries, so in another process new values get high numbers, which are
+not in use yet.
 
 ### Streamed answers
 
@@ -301,9 +342,13 @@ agent = create_agent(model, tools)          # or langgraph create_react_agent
   Every request (user text, tool results, earlier tool call arguments) is
   redacted for the `llm` destination before it reaches the provider, and a
   `chat <model>` span is recorded. `bind_tools()` on the copy keeps the
-  protection. `invoke`, `ainvoke`, `batch`, `stream` and `astream` are covered,
-  and the answers of `invoke`, `ainvoke`, `stream` and `astream` are restored
-  (see [Streamed answers](#streamed-answers)).
+  protection. `invoke`, `batch`, `stream`, `generate`, their async versions and
+  structured output are covered, and their answers are restored (see
+  [Streamed answers](#streamed-answers)). Token counting is redacted too.
+- Text in the settings of the model is redacted as well, see
+  [Settings of a model](#settings-of-a-model).
+- LangChain's callbacks and its cache get the placeholders, and so does
+  `stream_events(version="v3")`.
 
 Why not a callback handler: LangChain callbacks only see the input; they
 cannot change what the tool or the provider receives. Redaction has to sit in
@@ -332,6 +377,8 @@ with taintward.run("hr.run"):
   returned unchanged. They do not run in this process, so there is nothing to
   redact here; their data goes through the LLM request, which the protected
   client covers.
+- `OpenAIResponsesCompactionSession` calls OpenAI with a client of its own.
+  Give it the protected one: `client=client`.
 
 ## Plain OpenAI and Anthropic clients
 
@@ -346,10 +393,12 @@ This patches the client object in place (calling it twice is safe):
   with their `parse()` and `stream()` helpers, and the same on
   `client.beta.chat.completions` and `client.beta.responses`
 - OpenAI: the older `client.completions.create` (`prompt`, `suffix`, also
-  streamed), `client.embeddings.create`, `client.moderations.create`,
-  `client.decisions.create`, and `compact()` and `input_tokens.count()` of
-  the responses API. The last four answer with labels or numbers, so their
-  request is redacted and the answer is returned as it is
+  streamed), `responses.compact()`, and what OpenAI keeps: background answers
+  (`responses.retrieve`, `cancel`) and `client.conversations` with its items.
+  Their answers are restored too
+- OpenAI: `client.embeddings.create`, `client.moderations.create`,
+  `client.decisions.create` and `responses.input_tokens.count()`. They answer
+  with labels or numbers, so only the request is redacted
 - Anthropic: `client.messages.create`, `parse()`, `stream()` and
   `count_tokens()`, and the same four on `client.beta.messages`
 - A client made from it with `client.with_options(...)` or
@@ -359,18 +408,22 @@ Not covered, because these calls store data with the provider for later
 use, where placeholders could not be restored: OpenAI assistants, threads,
 agents and their memory, vector stores, containers, skills and files for
 purposes other than batch; Anthropic agents, memory stores, skills, plugins
-and file uploads. Audio, image and video calls and realtime sessions are not
-covered either. Keep personal data out of these calls. The full list, with
+and file uploads. Audio, image and video calls, realtime sessions, the
+websocket of the responses API and a stream that is picked up again in the
+middle (`starting_after`) are not covered either. Keep personal data out of
+these calls. The full list, with
 the reason for each, is `NOT_COVERED` in `tests/test_sdk_surface.py`. That
 test calls every SDK method that takes user content and fails when a new
 one sends it unredacted; CI runs it each week against the newest SDK
 releases.
 
 Redacted in a request: the conversation (`messages`, `system`, `input`,
-`instructions`), `prediction`, the `variables` of a stored `prompt`,
-`metadata`, and the end user identifiers `user` and `safety_identifier`. An
-identifier that is an email address is personal data too; an opaque id such
-as `u_8841` is left as it is.
+`instructions`, also when you pass a generator), `prediction`, the `variables`
+of a stored `prompt`, `metadata`, and the end user identifiers `user`,
+`safety_identifier` and `prompt_cache_key`. That is so for every kind of call,
+embeddings and moderations included, and for the same fields inside
+`extra_body`. An identifier that is an email address is personal data too; an
+opaque id such as `u_8841` is left as it is.
 
 Anthropic batch requests (`client.messages.batches.create`) are sent with
 one-way masks (`[PII]`, `[SECRET]`) instead of placeholders: a batch answer
@@ -390,8 +443,8 @@ there cannot be masked as a whole: `uploads.create(purpose="batch")` raises
 512 MB (a batch file is at most 200 MB).
 
 The `with_raw_response` and `with_streaming_response` helpers send the
-redacted request too, and what their `parse()` returns is restored. Their
-raw `text` and `json()` keep the placeholders.
+redacted request too, and what their `parse()` returns is restored, also as
+a stream. Their raw `text` and `json()` keep the placeholders.
 
 Each request is redacted for the `llm` destination. Protocol fields such as
 `role`, `type`, ids, `tool_call_id`, `tool_use_id`, tool names and base64
@@ -432,7 +485,17 @@ with taintward.run("support.run"):
   `BaseLLM`. `call` / `acall` send the messages redacted and restore the
   answer before CrewAI parses it, so `Action Input` reaches the wrapped tool
   with real values. Tools that CrewAI runs inside `call` (native function
-  calling) see the same placeholder map.
+  calling) get the real values, and what they return is redacted before it goes
+  to the model.
+- Also covered: the request that CrewAI sends to count tokens before each step,
+  tasks with `output_json`, text files given to a crew, and text in the
+  [settings of the LLM](#settings-of-a-model). Other files are passed on as
+  they are.
+- The stream of a crew with `stream=True` shows placeholders; the result of the
+  crew has the real values. Use `taintward.restore(text)` in the same `run()`
+  for the stream.
+- CrewAI's memory and knowledge use an embedding model and an LLM of their own.
+  They are not covered.
 
 ## LlamaIndex
 
@@ -451,8 +514,11 @@ with taintward.run("support.run"):
   workflow `Context` argument is passed through untouched.
 - `protect_llamaindex_llm(llm)` covers `chat`, `achat`, `complete`,
   `acomplete` and their `stream_*` versions, and so also
-  `chat_with_tools` and the agents. Text blocks, tool call blocks and
-  `additional_kwargs` (OpenAI style tool calls) are redacted and restored.
+  `chat_with_tools`, the agents and structured answers
+  (`structured_predict`). All text in a message is redacted: text, thinking,
+  tool calls, citations, titles, text files and `additional_kwargs` (OpenAI
+  style tool calls), and so is text in the
+  [settings of the LLM](#settings-of-a-model). The answer is restored.
   In a stream each chunk's message (the text so far) and its `delta` are
   restored. `response.raw` keeps the provider's own response, with
   placeholders.
@@ -470,7 +536,9 @@ with taintward.run("support.run"):
 
 - `protect_pydantic_ai_model(model)` returns a `TaintwardModel`, a Pydantic
   AI `WrapperModel` around a model object or name. Prompts, instructions,
-  tool results, retry prompts and earlier responses are redacted; the
+  text files, tool results, retry prompts and earlier responses are redacted,
+  also when a request only counts tokens or asks for a summary, and so is text
+  in the [settings of the model](#settings-of-a-model). Batches get masks. The
   response is restored (text, thinking, tool call arguments), also in
   `run_stream` / `iter`: the stream events and `get()` hold real values, so
   `stream_text()`, the output and the message history do too. One
@@ -500,9 +568,16 @@ with taintward.run("support.run"):
   toolsets such as `McpToolset`, whose tools are wrapped as they are listed.
   The `ToolContext` is passed through untouched.
 - `protect_adk_model(model)` takes a `BaseLlm` or a model name and covers
-  `generate_content_async`: text parts, function call arguments, function
-  responses and the system instruction are redacted, and every response is
-  restored, streamed chunks included.
+  `generate_content_async`: the system instruction, the labels and the data in
+  all parts (text, function calls and responses, code and its output, text
+  files) are redacted, and every response is restored, streamed chunks
+  included.
+- A conversation that Google keeps (`use_interactions_api`) goes on with the
+  same placeholders. In a streamed answer of it, the text comes as one piece
+  in the final event.
+- For summaries, give ADK the protected model:
+  `LlmEventSummarizer(llm=agent.canonical_model)`.
+- Not covered: live sessions (`run_live`) and `ManagedAgent`.
 
 ## LiteLLM
 
@@ -511,13 +586,21 @@ SDK:
 ```python
 import litellm
 
-taintward.protect_litellm()          # patches litellm.completion and acompletion
+taintward.protect_litellm()          # patches litellm.completion and others
 resp = litellm.completion(model="gpt-4.1", messages=[...])
 ```
 
+Patched are `completion`, `responses`, `compact_responses`, `text_completion`,
+`anthropic_messages`, `embedding`, `rerank`, `moderation`, `image_generation`,
+`image_edit` and `speech`, their async versions, `acount_tokens`, and
+`create_file` for a batch. LiteLLM's client class, router and retries go
+through them. Answers with text are restored like the OpenAI client's,
+streamed or not.
+
 Call them as `litellm.completion(...)`: a name imported with `from litellm
-import completion` before the patch is not covered. The response is
-restored like the OpenAI client's, streamed or not.
+import completion` before the patch is not covered. Not covered either: the
+`generate_content` functions, `interactions`, `search`, `ocr`, transcription,
+vector stores and realtime.
 
 Proxy: add the guardrail to the proxy config and install `taintward` in the
 proxy's environment.
@@ -531,15 +614,39 @@ guardrails:
       default_on: true
 ```
 
-`pre_call` redacts `messages` before the provider gets them and records the
+`pre_call` redacts the request before the provider gets it and records the
 span; `post_call` puts the real values back into the answer for the client.
+That is so for `/v1/chat/completions`, `/v1/responses`, `/v1/messages`,
+`/v1/completions`, Gemini's own API and images. Requests to other endpoints,
+such as embeddings, moderations, speech and rerank, are redacted one way.
 The placeholder map of each request stays in the proxy's memory between the
 two hooks (at most 10,000 requests in flight, oldest dropped first) and is
 never sent anywhere. A streamed answer is restored chunk by chunk in the
 guardrail's streaming hook, so streaming requests get placeholders too.
 
-`protect_litellm()` also patches `litellm.embedding` and
-`litellm.aembedding` (see the next section).
+Limits of the proxy:
+
+- Pass-through routes run guardrails only when you turn that on in LiteLLM, and
+  their answers keep the placeholders.
+- `GET /v1/responses/{id}` and responses over a websocket keep the placeholders.
+- A batch file is redacted line by line, and its answer file keeps the masks.
+- Realtime sessions and MCP tool calls are not covered.
+- A conversation that the provider keeps and that goes on in another worker
+  keeps its old placeholders.
+
+`litellm.embedding` and `litellm.aembedding` are in the next section.
+
+## Settings of a model
+
+The model objects of the frameworks take text in their own settings, and put
+it into each request. That text is redacted like the messages: system prompts
+and `instructions`, `user`, `safety_identifier`, `prompt_cache_key`, metadata,
+labels, the variables of a stored prompt, `prediction`, and the instructions
+for a summary. It does not matter where they stand: as a field of the model, or
+inside `extra_body`, `model_kwargs`, `additional_kwargs`, `additional_params` or
+`generation_config`.
+
+Tool definitions (names, descriptions, schemas) are sent as they are.
 
 ## Embeddings and RAG ingestion
 
@@ -624,8 +731,14 @@ are different from Python:
 
 - It records no spans, so the collector, its policies and the reports do not
   see these calls.
-- It has no language model for names. It finds a name after a title, a label
-  or a greeting, or under a name key, but not in the middle of a sentence.
+- It has no language model for names. It finds a name after a title, a label,
+  a greeting or "my name is", or under a name key, but not in the middle of a
+  sentence.
+
+A conversation can go on in another process or on another server: the AI SDK
+middleware puts what it needs next to the parts of an answer
+(`providerMetadata.taintward`, no private value in it). Keep the messages with
+these details, as the AI SDK gives them to you.
 
 The other clients, all options and the limits are in the
 [README of the package](https://github.com/DCchoudhury15/Taintward/blob/main/packages/taintward-js/README.md).
@@ -640,7 +753,7 @@ The other clients, all options and the limits are in the
 | `taintward.violation` | a tainted run reached an external, llm or log sink |
 | `taintward.redacted` | the gate changed what the sink received |
 | `taintward.framework` | `langchain`, `openai-agents`, `openai.chat`, `openai.responses`, `anthropic` |
-| `gen_ai.tool.name`, `gen_ai.operation.name` | tool spans (`execute_tool`) and LLM spans (`chat`) |
+| `gen_ai.tool.name`, `gen_ai.operation.name` | tool spans (`execute_tool`) and LLM spans (`chat`, or what the call is for: `embeddings`, `count_tokens`, `moderation`, `decision`, `batch`, `text_to_speech`) |
 | `gen_ai.tool.call.arguments` / `gen_ai.input.messages` | input after redaction |
 | `gen_ai.tool.call.result` / `gen_ai.output.messages` | output, masked |
 | `taintward.args_redacted` | the stored tool arguments are already redacted, so the collector keeps them (and their reversible tokens) as they are |
@@ -706,10 +819,10 @@ gateway refuses those calls.
   or to another tool by its own gate.
 - Google ADK writes model requests, responses and tool arguments onto its
   own spans (`gcp.vertex.agent.*`) as ADK sees them, which is after
-  Taintward restored them, so with real values. ADK 1.14 has no setting to
-  turn this off. The Taintward collector drops those attributes by default
-  (`drop_attributes`, see [Collector](guides/collector.md)); if ADK's traces
-  go to a backend some other way, drop them there.
+  Taintward restored them, so with real values. Turn this off with the
+  environment variable `ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS=false` (checked
+  with ADK 2.14). The Taintward collector drops those attributes by default
+  (`drop_attributes`, see [Collector](guides/collector.md)).
 - CrewAI, LlamaIndex and LiteLLM have their own callbacks and logging
   (LiteLLM success callbacks, LlamaIndex callback handlers, CrewAI events)
   that run inside the model call. They see the redacted request and the
@@ -718,8 +831,17 @@ gateway refuses those calls.
   returned, so Taintward hands the caller a restored copy and leaves
   LiteLLM's object (and the proxy's) with the placeholders. Tool callbacks
   see what the tool got.
-- Not covered: LangChain `generate()` called directly with message lists,
-  other LLM providers, and other clients you create without `protect_*`.
+- A value that was already seen is found again as a whole word. A number right
+  next to another digit counts as another number, and a short value inside a
+  longer word is not found.
+- An object whose text does not show what is in it (an open file, a stream, a
+  database cursor, an async generator) goes to a tool as it is. A generator is
+  read in full before the call.
+- The Anthropic SDK's own tracing, in its `"content"` mode, writes what your
+  tools get and return to its spans, with the real values. That mode is off by
+  default.
+- Not covered: other LLM providers, and other clients you create without
+  `protect_*`.
   The raw `text` / `json()` of OpenAI and Anthropic `with_raw_response` /
   `with_streaming_response` keep the placeholders (`parse()` is restored).
 - The OpenAI Agents SDK has its own tracing, which by default uploads tool
@@ -740,8 +862,11 @@ gateway refuses those calls.
 The main CI test job installs the `llm` and `langchain` extras.
 
 `crewai 1.15.33`, `llama-index-core 0.14.25`, `pydantic-ai-slim 2.63.0`,
-`google-adk 1.14.1`, `litellm 1.106.6`, pinned in `constraints-adapters.txt`.
+`google-adk 2.14.1`, `litellm 1.110.1`, pinned in `constraints-adapters.txt`.
 `tests/test_integrations_frameworks.py` runs each framework's own agent loop
 (a Crew, a `ReActAgent`, a Pydantic AI `Agent`, an ADK `InMemoryRunner`) or
-`litellm.completion` with a scripted model, offline. The `adapter-tests` CI
-job installs them.
+`litellm.completion` with a scripted model, offline.
+`tests/test_framework_doors.py`, `tests/test_thinking_history.py`,
+`tests/test_stored_conversations.py` and `tests/test_compaction.py` look at the
+requests that the frameworks really send, on a fake network. The
+`adapter-tests` CI job installs them.

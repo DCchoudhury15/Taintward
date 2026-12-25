@@ -52,8 +52,10 @@ Modes:
   kept as they were. This shows what the restore rules alone give.
 - **hardened**: the new defaults (instruction, tolerant restore, the check).
 
-Models: `qwen2.5:3b`, `llama3.2:3b`, `qwen2.5-coder:7b`, temperature 0, on a
-laptop CPU. OpenAI and Anthropic runs are supported but were skipped (no keys).
+Models: `qwen2.5:3b`, `llama3.2:3b` and `qwen2.5-coder:7b` on a laptop CPU, and
+`gemini-3.5-flash-lite` from Google, a hosted model (December 2026), all with
+temperature 0. OpenAI and Anthropic runs are supported but were skipped (no
+keys).
 
 ## Results
 
@@ -68,6 +70,8 @@ laptop CPU. OpenAI and Anthropic runs are supported but were skipped (no keys).
 | llama3.2:3b | hardened | **38/47** | 87/95 | 80/95 | 0 | 8 | 6/9 | 0 | 2 | 0 | 0 |
 | qwen2.5-coder:7b | baseline | 23/47 | 66/92 | 66/92 | 15 | 11 | 0/9 | 0 | 0 | 9 | 0 |
 | qwen2.5-coder:7b | hardened | **33/47** | 86/92 | 86/92 | 2 | 4 | 0/9 | 0 | 0 | 1 | 0 |
+| gemini-3.5-flash-lite | baseline | 40/47 | 86/97 | 81/97 | 10 | 1 | 6/9 | 0 | 0 | 5 | 0 |
+| gemini-3.5-flash-lite | hardened | **47/47** | 98/98 | 93/98 | 0 | 0 | 9/9 | 0 | 0 | 0 | 0 |
 
 (The needed count moves from 92 to 95 because in a few tool tasks the tool
 result brought new people into the run. The offline row is missing for
@@ -80,14 +84,15 @@ By task group, restore ok, baseline -> hardened:
 | qwen2.5:3b | 3 -> 4 /8 | 5 -> 6 /6 | 5 -> 6 /6 | 0 -> 6 /8 | 1 -> 4 /5 | 6 -> 6 /6 | 3 -> 1 /4 | 2 -> 4 /4 |
 | llama3.2:3b | 0 -> 6 /8 | 1 -> 5 /6 | 2 -> 6 /6 | 0 -> 5 /8 | 0 -> 3 /5 | 4 -> 6 /6 | 0 -> 3 /4 | 2 -> 4 /4 |
 | qwen2.5-coder:7b | 1 -> 4 /8 | 4 -> 6 /6 | 6 -> 6 /6 | 0 -> 0 /8 | 2 -> 3 /5 | 5 -> 6 /6 | 3 -> 4 /4 | 2 -> 4 /4 |
+| gemini-3.5-flash-lite | 8 -> 8 /8 | 5 -> 6 /6 | 5 -> 6 /6 | 5 -> 8 /8 | 4 -> 5 /5 | 6 -> 6 /6 | 4 -> 4 /4 | 3 -> 4 /4 |
 
 No run sent a raw value that Taintward knew, and no run had a wrong restore.
 
 ## What the baseline showed
 
 1. **Tool calls never worked with Ollama (0 of 9 for every model).** Ollama
-   writes tool arguments as JSON with `<` escaped as `<`:
-   `{"to":"<EMAIL_1>"}`. The old restore looked for `<` in the raw
+   writes tool arguments as JSON with `<` escaped as `\u003c`:
+   `{"to":"\u003cEMAIL_1\u003e"}`. The old restore looked for `<` in the raw
    string, found nothing, and the tool got the text `<EMAIL_1>`. This was a plain
    bug, now fixed for both modes.
 2. **Models rewrite placeholders.** Seen forms: `[PERSON_1]`, bare `PERSON_1`
@@ -124,7 +129,7 @@ No run sent a raw value that Taintward knew, and no run had a wrong restore.
     probably a list number);
   - translated labels (`<PERSONA_1>`, `<NAME_1>`, `＜名前_1＞`, ...), only when
     the alias is not a real label in the map;
-  - JSON strings are parsed first, so `<EMAIL_1>` is restored.
+  - JSON escapes are read, so `\u003cEMAIL_1\u003e` is restored.
   A form is only restored when it names a placeholder in this run's map, so
   `[Step 1]`, `Table 2` or an invented `<PERSON_7>` are never touched.
 - **Check after restore.** `check_output` looks at the model's answer before
@@ -135,6 +140,9 @@ No run sent a raw value that Taintward knew, and no run had a wrong restore.
   `Ward(placeholder_strict=True)` it raises `PlaceholderRestoreError`.
 
 ## What still fails
+
+The first three points are from the small local models. The hosted Gemini model
+did all 47 tasks right, in both runs with the new defaults.
 
 - **Dropped values (8 to 12 per model).** The model writes `Dear [Full Name]`,
   leaves the email out, or refuses ("I can't repeat your SSN"). Restore cannot
@@ -148,14 +156,16 @@ No run sent a raw value that Taintward knew, and no run had a wrong restore.
   email in `send_email`. Restore was right; the model picked the wrong
   placeholder. Numbering placeholders in reading order (a change in
   `redact.py`) would likely help and is left as a follow-up.
-- **Detector misses** (4 values over the 47 tasks): some names, for example
-  "Lukas Becker" in a table, are not detected and go to the model as they are.
-  This is a detection issue, counted separately, not a placeholder issue.
+- **Detector misses** (4 values over the 47 tasks, 3 of them with the current
+  detection): some names, for example "Lukas Becker" in a table, are not
+  detected and go to the model as they are. That is so with every model, also
+  in the Gemini run. This is a detection issue, counted separately, not a
+  placeholder issue. "Raw value sent" counts only values that were detected.
 - Forms such as `[Name of Person 2]` or `<YOUR_AWS_KEY_1>` are left alone on
   purpose: they could mean something else.
 
-Small local models are a hard case. Larger hosted models will likely do better,
-and the harness can measure that as soon as keys are set.
+Small local models are a hard case, and the hosted model shows it. One hosted
+model on 47 tasks is still a small test.
 
 ## How to run it
 
@@ -168,6 +178,7 @@ python bench/placeholders/run.py --provider ollama --model qwen2.5:3b --mode har
 python bench/placeholders/run.py --provider langchain --model qwen2.5:3b   # needs langchain-openai
 OPENAI_API_KEY=... python bench/placeholders/run.py --provider openai --model gpt-4o-mini
 ANTHROPIC_API_KEY=... python bench/placeholders/run.py --provider anthropic --model claude-haiku-4-5
+GEMINI_API_KEY=... python bench/placeholders/run.py --provider gemini --model gemini-3.5-flash-lite
 python bench/placeholders/run.py --replay    # baseline answers + tolerant restore, offline
 python bench/placeholders/run.py --report    # the tables on this page
 ```

@@ -40,8 +40,8 @@ For `external`, `log`, `rag`. Cannot be reversed.
 | | token | placeholder | mask |
 |---|---|---|---|
 | used for | `internal` | `llm` (SDK adapters, on by default) | `external`, `log`, `rag`, and `llm` when placeholders are off |
-| can be reversed | yes, with the FPE key and the vault | yes, only inside the same run, in memory | no |
-| same value gives same output | yes (fixed per key) | yes, within one run | yes (all SSNs look alike) |
+| can be reversed | yes, with the FPE key and the vault | yes, only inside the same run or conversation | no |
+| same value gives same output | yes (fixed per key) | yes, within one run or conversation | yes (all SSNs look alike) |
 | keeps the shape | yes (digits stay digits, dashes stay) | no | no |
 | stored where | vault: memory, SQLite, Postgres or Redis | in memory for the run (or a vault for long chats) | nowhere |
 
@@ -72,7 +72,9 @@ Full details: [Redaction crypto and the vault](../redaction-crypto.md) and
 With plain masks, a model loses the meaning of the task: two different people
 both look like `[PII]`. So the SDK adapters send typed, numbered placeholders
 to the model: `<PERSON_1>`, `<EMAIL_2>`, `<AWS_KEY_1>`. In one run, the same
-value always gets the same placeholder.
+value always gets the same placeholder. It keeps it when the conversation goes
+on later, and no other value gets it (see
+[Long conversations](../integrations.md#long-conversations)).
 
 ```mermaid
 %%{init: {"sequence": {"mirrorActors": false, "actorMargin": 40, "messageFontSize": 16, "actorFontSize": 16}}}%%
@@ -123,6 +125,20 @@ value with a quote or a line break is escaped, so the JSON stays valid.
 Placeholders used as keys are restored, too. In an answer that somebody may
 read as text, a space is added before a string when a link would otherwise go
 on into it.
+
+### A known value is found again
+
+Once a value has a placeholder, every later copy of it in the conversation is
+replaced, also where detection alone would miss it:
+
+- as a whole word, also when it is written with escapes (JSON, HTML, URLs,
+  Markdown);
+- with letters right next to it, when the value has a character that is no
+  letter or digit, such as an email or "Anna Müller" in "Anna Müllers";
+- not when a digit stands right next to a number: that is another number;
+- not when a single short word is a part of a longer word.
+
+A value that was written with backslashes (`B\$José`) comes back without them.
 
 ### What placeholders still show
 

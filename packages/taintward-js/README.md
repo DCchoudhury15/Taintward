@@ -42,7 +42,7 @@ model answers     : Hi, this is a note for <EMAIL_1> ...
 <table>
 <tr>
 <td align="center" width="33%"><h3>~3 ms</h3>per call<br/><sub>0.8 KB payload, p50</sub></td>
-<td align="center" width="33%"><h3>295 of 295</h3>test cases match<br/><sub>the Python detector</sub></td>
+<td align="center" width="33%"><h3>745 of 745</h3>test cases match<br/><sub>the Python detector</sub></td>
 <td align="center" width="33%"><h3>0</h3>runtime dependencies on <code>ai</code><br/><sub>types only</sub></td>
 </tr>
 </table>
@@ -51,7 +51,9 @@ model answers     : Hi, this is a note for <EMAIL_1> ...
 
 | | |
 |---|---|
-| **Prompt** | system, user and assistant text, reasoning, tool call inputs, tool results (text and JSON) |
+| **Prompt** | system, user and assistant text, reasoning, tool call inputs, tool results (text and JSON), text files, file names and document titles |
+| **Settings** | the id of your user, metadata, instructions and other text next to the prompt, also in `providerOptions` |
+| **Conversations** | a value keeps its placeholder while the conversation goes on, also on another server; Claude's signed thinking goes back unchanged |
 | **Answer** | text, reasoning and tool call arguments are restored before your code sees them |
 | **Streaming** | `streamText` works; a placeholder split across chunks is held back and restored whole |
 | **Tools** | your tool's `execute` gets the real values, not placeholders |
@@ -67,7 +69,7 @@ codice fiscale, DNI / NIE, French NIR, Swiss AHV, UK National Insurance and
 NHS), US driver's licenses, ids after an id word ("Passnummer", "passport"),
 US and European street addresses, AWS keys, GitHub tokens, JWTs, private keys,
 API keys and inline passwords, with the same rules as the Python SDK (checked
-against it on 295 cases). Names are found after a title, label, greeting,
+against it on 745 cases). Names are found after a title, label, greeting,
 "my name is" or sign-off ("Dr. Anna Roth", "Name: ...", "Dear Anna,") or under
 a name key (`first_name`).
 
@@ -126,20 +128,23 @@ const anthropic = protectAnthropic(new Anthropic()); // messages.create, parse()
 ```
 
 On OpenAI also: `beta.responses`, the older `completions.create` (also
-streamed), `moderations.create`, `decisions.create`, `responses.compact` and
-`responses.inputTokens.count` (their answer is a label or a number, so only
-the request is redacted).
+streamed), `responses.compact`, background answers and `conversations`, whose
+answers are restored, and `moderations.create`, `decisions.create` and
+`responses.inputTokens.count` (their answer is a label or a number, so only the
+request is redacted).
 
 Not covered: calls that store data with the provider for later use, where
 placeholders could not be restored (OpenAI assistants, threads, agents,
 vector stores, files for purposes other than batch; Anthropic agents, memory
-stores, skills, file uploads), and audio, image, video and realtime calls.
-Keep personal data out of these.
+stores, skills, file uploads), and audio, image, video, realtime and websocket
+calls. Keep personal data out of these.
 
 A client made with `client.withOptions(...)` is protected too. Besides the
-conversation, `prediction`, `metadata`, `user`, `safety_identifier` and the
-variables of a stored prompt are redacted (an opaque id such as `u_8841` is
-left as it is). Anthropic batch requests are sent with one-way masks, since
+conversation, `prediction`, `metadata`, `user`, `safety_identifier`,
+`prompt_cache_key` and the variables of a stored prompt are redacted, with
+every kind of call (an opaque id such as `u_8841` is left as it is). A request
+that cannot be read (bytes, a form, a stream) is refused with a `TypeError`,
+and one that contains itself or is nested too deep with a `RangeError`. Anthropic batch requests are sent with one-way masks, since
 a batch answer could not be restored later. OpenAI batch files uploaded with
 `client.files.create({ file, purpose: "batch" })` get the same masks; a batch
 file it cannot read is not sent (`BatchFileError`). `client.uploads.create`
@@ -151,6 +156,26 @@ streamed ones) are restored, and the calls still return the SDK's own
 promise, so `.withResponse()` keeps working; `.asResponse()` gives the raw
 HTTP response, which is not restored. Takes the same options as the
 middleware except `map`.
+
+## Conversations
+
+A model can know placeholders that a request does not show: from its hidden
+reasoning, or from messages that your app has left out. So a value keeps its
+placeholder while the conversation goes on, and no other value gets it.
+
+- **AI SDK middleware:** works in every process and on every server. It puts a
+  mark next to the parts of an answer (`providerMetadata.taintward`), with no
+  private value in it. Keep the messages with these details, as the AI SDK
+  gives them to you. The mark is not signed.
+- **`protectOpenAI` and `protectAnthropic`:** the process remembers it. For most
+  answers it keeps only a hash of each value. When the provider keeps the
+  conversation (`previous_response_id`, `conversation`, message threads), it
+  keeps the values, in memory only, and drops the oldest first.
+- **In another process**, or after a restart, a placeholder that nobody can read
+  stays in the answer. You never get the value of another person. With the
+  plain Anthropic client and signed thinking, a request can then be refused
+  when the model made up a value in front of its thinking: leave out the old
+  thinking blocks there.
 
 ## Mastra
 
@@ -215,10 +240,13 @@ tokenizer.reverse(row.ssn); // "234-12-1234"
   `Alice Lee wrote the report` and `I am Alice Lee` are sent as they are, and
   places are not looked for.
 - **Anthropic's own tracing.** With the Anthropic SDK's tracing in
-  `content` mode (off by default), its span for `messages.stream()` records
-  the final message, with the real values. The Python SDK keeps that
-  snapshot out; this one does not yet.
-- **File parts** (images, PDFs) in the prompt are not scanned.
+  `content` mode (off by default), the spans of its tool runner have what your
+  tools get and return, with the real values.
+- **The AI SDK's telemetry** sees real values. Set `recordInputs: false` and
+  `recordOutputs: false`.
+- **Files.** Text files in the prompt are read. Images, PDFs and files behind an
+  address are not scanned.
+- **Tool definitions** (names, descriptions, schemas) are sent as they are.
 - **Very large values are masked whole.** A string over
   `TAINTWARD_DETECT_MAX_CHARS` characters (default 500000, `0` turns the
   limit off) is not scanned: tools get `[SECRET]`, the model gets

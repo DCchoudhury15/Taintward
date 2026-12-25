@@ -87,7 +87,7 @@ itself, then writes them from its own decision.
 
 | attribute | written on | meaning |
 |---|---|---|
-| `gen_ai.operation.name` | all | `execute_tool` for tools, `chat` for model calls |
+| `gen_ai.operation.name` | all | `execute_tool` for tools. For model calls `chat`, or what the call is for: `embeddings`, `count_tokens`, `moderation`, `decision`, `batch`, `text_to_speech` |
 | `gen_ai.tool.name` | tool spans | the tool name (the exposed name in the gateway) |
 | `gen_ai.tool.call.arguments` | tool spans | input after redaction (masked in audit mode) |
 | `gen_ai.tool.call.result` | tool spans | output, masked |
@@ -126,5 +126,5 @@ it sends are dropped).
 | cross-border transfers | `taintward.policy.transfer_violation = true` |
 | calls the gateway refused | `taintward.blocked = true` |
 | anything still in audit mode | `taintward.dry_run = true` |
-| model calls that carried personal data | `gen_ai.operation.name = chat AND taintward.sensitive = true` |
+| model calls that carried personal data | `taintward.destination = llm AND taintward.sensitive = true` |
 | policy failures | `taintward.policy.error EXISTS` |
