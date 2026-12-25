@@ -9,23 +9,38 @@ stay in ``taintward.sdk.detect`` / ``taintward.sdk.redact``.
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from taintward.sdk import _walk
 from taintward.sdk.destinations import DEST_LLM, DEST_LOG
+from taintward.sdk.integrations._parts import is_text_file, map_base64
 from taintward.sdk.redact import redact_payload
 
 # Protocol keys. Their value is protocol data when it is a plain value
 # ("role": "user", "id": "call_1", "data": "<base64>"), never user content.
-LEAF_KEYS = frozenset({
+# Encrypted or signed by the provider, which refuses them when one character
+# is different (reasoning, web search results). Detection finds something in
+# them by chance.
+SEALED_KEYS = frozenset({
+    "encrypted_content", "encrypted_index", "encrypted_stdout", "thought_signature",
+    "thoughtSignature", "fingerprint",
+})
+# Items with such a field that are data in all else: results of tools that the
+# provider runs itself, and a program the model wrote. No tool argument is one.
+SEALED_ITEMS = frozenset({
+    "web_search_result", "encrypted_code_execution_result", "advisor_redacted_result", "program",
+})
+LEAF_KEYS = SEALED_KEYS | frozenset({
     "role", "type", "id", "call_id", "tool_call_id", "tool_use_id", "name",
-    "model", "signature", "media_type", "data", "file_id", "status", "index",
-    "finish_reason", "stop_reason", "mime_type", "detail", "format",
+    "model", "signature", "media_type", "data", "base64", "file_id", "status", "index",
+    "finish_reason", "stop_reason", "mime_type", "mimeType", "detail", "format",
 })
 # Protocol keys whose whole value is kept, also when it is a dict or a list.
 OPAQUE_KEYS = frozenset({
-    "cache_control", "image_url", "input_audio", "file_data", "response_format",
+    "cache_control", "image_url", "input_audio", "file_data", "fileData", "response_format",
     "tool_choice",
+    # LangChain and LlamaIndex with Gemini: the signature of each tool call
+    "__gemini_function_call_thought_signatures__", "thought_signatures",
 })
 # Keys that hold free data when their value is a dict: the arguments of an
 # earlier tool call and structured tool results. Inside them every key is
@@ -53,7 +68,7 @@ PART_ROLES = frozenset({
 })
 PART_TYPES = frozenset({
     # content parts
-    "text", "image", "image_url", "file", "document", "audio", "input_audio",
+    "text", "image", "image_url", "file", "document", "audio", "video", "input_audio",
     "input_text", "input_image", "input_file", "output_text", "refusal",
     "summary_text", "reasoning_text", "text-plain", "search_result", "citation",
     "container_upload", "source", "non_standard",
@@ -72,11 +87,20 @@ PART_TYPES = frozenset({
     "image_generation_call", "code_interpreter_call", "local_shell_call",
     "local_shell_call_output", "shell_call", "shell_call_output", "apply_patch_call",
     "apply_patch_call_output", "mcp_call", "mcp_list_tools", "mcp_approval_request",
-    "mcp_approval_response",
+    "mcp_approval_response", "tool_search_call", "tool_search_output", "program_output",
+    "advisor_tool_result", "mcp_tool_listing", "additional_tools", "tool_addition",
+    "tool_removal", "browser_state",
     # whole items and messages
-    "message", "item_reference", "compaction", "human", "ai", "system", "tool",
+    "message", "item_reference", "compaction", "compaction_trigger", "configuration_update", "human", "ai", "system", "tool",
     "chat", "AIMessageChunk", "HumanMessageChunk",
 })
+
+
+def get(obj: Any, name: str, default: Any = None) -> Any:
+    """A field of a dict or of an SDK object."""
+    if isinstance(obj, dict):
+        return obj.get(name, default)
+    return getattr(obj, name, default)
 
 
 def to_plain(obj: Any) -> Any:
@@ -92,6 +116,29 @@ def to_plain(obj: Any) -> Any:
             except TypeError:
                 continue
     return obj
+
+
+def _redact_data_url(url: Any, destination: str, placeholders) -> Any:
+    """A text file in a ``data:`` URL is read like text. Any other file, and
+    an address, is kept."""
+    if not isinstance(url, str) or url[:5].lower() != "data:":
+        return url
+    head, comma, body = url.partition(",")
+    if not head.lower().endswith(";base64") or not is_text_file(head[5:]):
+        return url
+    return head + comma + map_base64(
+        body, lambda text: redact_payload(text, destination, placeholders=placeholders))
+
+
+def _redact_file(value: Mapping, destination: str, placeholders) -> Mapping:
+    """A content part with a text file in it (``mime_type`` and the file as
+    base64, the way LangChain writes it): the file is read like text."""
+    if not is_text_file(value.get("mime_type") or value.get("media_type") or value.get("mimeType")):
+        return value
+    return _walk.rebuild_mapping(value, [
+        (k, map_base64(v, lambda text: redact_payload(text, destination, placeholders=placeholders))
+         if k in ("data", "base64") and isinstance(v, str) else v)
+        for k, v in value.items()])
 
 
 def _redact_source(value: Any, destination: str, placeholders) -> Any:
@@ -110,10 +157,35 @@ def _redact_source(value: Any, destination: str, placeholders) -> Any:
         for k, v in value.items()])
 
 
+def keep_sealed(value: Any, new: Any) -> Any:
+    """``new`` (``value`` redacted in full) with the fields that the provider
+    sealed as they were in ``value``: the results of a tool that it ran."""
+    if isinstance(value, Mapping) and isinstance(new, Mapping):
+        kind = value.get("type")
+        if isinstance(kind, str) and kind in SEALED_ITEMS:
+            sealed = {k: v for k, v in value.items() if k in SEALED_KEYS and isinstance(v, str)}
+            return {**new, **sealed}
+        return {k: keep_sealed(value[k], v) if k in value else v for k, v in new.items()}
+    if isinstance(value, list) and isinstance(new, list) and len(value) == len(new):
+        return [keep_sealed(a, b) for a, b in zip(value, new)]
+    return new
+
+
+def _redact_item_data(value: Any, destination: str, placeholders) -> Any:
+    """An item that is not a protocol part: redacted in full, but for a field
+    that the provider sealed (``SEALED_ITEMS``)."""
+    kind = value.get("type") if isinstance(value, Mapping) else None
+    if not isinstance(kind, str) or kind not in SEALED_ITEMS:
+        return redact_payload(value, destination, placeholders=placeholders)
+    sealed = {k: v for k, v in value.items() if k in SEALED_KEYS and isinstance(v, str)}
+    rest = {k: v for k, v in value.items() if k not in sealed}
+    return {**redact_payload(rest, destination, placeholders=placeholders), **sealed}
+
+
 def _redact_item(key: Any, v: Any, destination: str, placeholders) -> Any:
     """The value of one key of a protocol dict."""
     if key in OPAQUE_KEYS:
-        return v
+        return _redact_data_url(v, destination, placeholders) if key == "file_data" else v
     if key == "source":
         return _redact_source(v, destination, placeholders)
     plain = to_plain(v)
@@ -123,17 +195,21 @@ def _redact_item(key: Any, v: Any, destination: str, placeholders) -> Any:
         # one of these names is the application's data.
         return redact_payload(plain, destination, placeholders=placeholders) if container else v
     if key in FREE_KEYS and isinstance(plain, Mapping):
-        return redact_payload(plain, destination, placeholders=placeholders)
+        redact = _redact_item_data if key == "content" else redact_payload
+        return redact(plain, destination, placeholders=placeholders)
     if key in FREE_KEYS and _walk.is_collection(plain):
-        # A list here is either protocol parts ([{"type": "text", ...}],
-        # [{"role": "user", ...}]) or the application's own records (a tool
-        # result given as a list of rows). A record has neither marker, and
-        # in it "name" and "id" are data.
-        return _walk.rebuild_collection(plain, [
-            redact_payload(x, destination, placeholders=placeholders) if _is_record(x)
-            else redact_structure(x, destination, placeholders)
-            for x in plain])
+        return _walk.rebuild_collection(plain, redact_parts(plain, destination, placeholders))
     return redact_structure(v, destination, placeholders)
+
+
+def redact_parts(parts: Iterable[Any], destination: str, placeholders=None) -> list:
+    """The items of a list under a free key: either protocol parts
+    ([{"type": "text", ...}], [{"role": "user", ...}]) or the application's
+    own records (a tool result given as a list of rows). A record has neither
+    marker, and in it "name" and "id" are data."""
+    return [_redact_item_data(to_plain(x), destination, placeholders) if _is_record(x)
+            else redact_structure(x, destination, placeholders)
+            for x in parts]
 
 
 def _is_record(item: Any) -> bool:
@@ -163,6 +239,7 @@ def redact_structure(value: Any, destination: str, placeholders=None) -> Any:
     if isinstance(value, str):
         return redact_payload(value, destination, placeholders=placeholders)
     if isinstance(value, Mapping):
+        value = _redact_file(value, destination, placeholders)
         # Keys are data too ({"234-12-1234": ...}); protocol keys are kept.
         return _walk.rebuild_mapping(value, _walk.unique_keys(
             (k,

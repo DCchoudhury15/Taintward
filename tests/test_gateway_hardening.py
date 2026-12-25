@@ -198,6 +198,13 @@ def test_fingerprint_ignores_name_but_not_schema():
     assert tool_fingerprint(t1) == tool_fingerprint(t2) != tool_fingerprint(t3)
 
 
+def test_fingerprint_of_a_description_with_half_an_emoji():
+    """One server that sends this must not stop the tool list of all of them."""
+    t1 = types.Tool(name="a", description="cut here \ud83d", input_schema={"type": "object"})
+    t2 = t1.model_copy(update={"description": "cut here "})
+    assert tool_fingerprint(t1) == tool_fingerprint(t1) != tool_fingerprint(t2)
+
+
 def test_bad_tool_change_mode():
     with pytest.raises(ConfigError):
         parse_config({"upstreams": [{"name": "a", "command": "x"}], "on_tool_change": "explode"})

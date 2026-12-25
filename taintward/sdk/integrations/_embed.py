@@ -20,33 +20,40 @@ calls another protected one (``aembed_documents`` running
 from __future__ import annotations
 
 import contextvars
-from typing import Any, Awaitable, Callable
+import functools
+import inspect
+from typing import Any, Awaitable, Callable, Iterable, Mapping
 
 from opentelemetry import trace
 
+from taintward.sdk import _walk
 from taintward.sdk.destinations import DEST_RAG
 from taintward.sdk.instrumentation import GuardedCall
 from taintward.sdk.integrations import Ward
+from taintward.sdk.integrations._common import ward_of
+from taintward.sdk.integrations._settings import Settings
 from taintward.sdk.integrations._stream import get, set_usage
 
 _IN_EMBED: contextvars.ContextVar[bool] = contextvars.ContextVar("taintward_embed", default=False)
 _IN_STORE: contextvars.ContextVar[bool] = contextvars.ContextVar("taintward_store", default=False)
 
 
-def is_text_input(value: Any) -> bool:
-    """A string or a list of strings. Token id lists cannot be scanned and are
-    sent as they are."""
-    if isinstance(value, str):
-        return True
-    return isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value)
+def has_text(value: Any) -> bool:
+    """Can it be scanned? Lists of token ids cannot, and are sent as they are."""
+    return any(map(has_text, value)) if _walk.is_collection(value) else isinstance(value, (str, Mapping))
 
 
-def _embed_call(ward: Ward, model: str, framework: str, system: str, texts: Any) -> GuardedCall:
+def _embed_call(ward: Ward, model: str, framework: str, system: str, content: Mapping) -> GuardedCall:
+    ids = {k for k, v in content.items() if not has_text(v)}
+
+    def view(_args: list, sent: dict) -> Any:
+        sent = {k: v for k, v in sent.items() if k not in ids}
+        return sent["input"] if [*sent] == ["input"] else sent
     return GuardedCall(
         f"embeddings {model}".strip(), destination=DEST_RAG,
-        jurisdiction=ward.llm_jurisdiction, tracer=ward.tracer, kwargs={"input": texts},
+        jurisdiction=ward.llm_jurisdiction, tracer=ward.tracer, kwargs=content, passthrough=ids,
         input_attr="taintward.rag.input", output_attr="taintward.rag.output",
-        input_view=lambda _a, kw: kw["input"], kind=trace.SpanKind.CLIENT,
+        input_view=view, kind=trace.SpanKind.CLIENT,
         attributes={"gen_ai.operation.name": "embeddings", "gen_ai.provider.name": system,
                     "gen_ai.request.model": model, "taintward.framework": framework})
 
@@ -70,33 +77,82 @@ def _end_embed(call: GuardedCall, out: Any) -> None:
     set_usage(call.span, get(out, "usage"))
 
 
-def embed_sync(ward: Ward, framework: str, system: str, model: str, texts: Any,
-               send: Callable[[Any], Any]) -> Any:
-    """``send(masked_texts)`` under the gate; returns its result."""
-    if _IN_EMBED.get() or not is_text_input(texts):
-        return send(texts)
+def _read(content: Mapping) -> dict:
+    return {k: _walk.read_items(v, every=True) for k, v in content.items()}
+
+
+def embed_sync(ward: Ward, framework: str, system: str, model: str, content: Mapping,
+               send: Callable[[dict], Any]) -> Any:
+    """``send(masked_content)`` under the gate; returns its result.
+    ``content``: the texts as ``input``, and what stands next to them in the
+    request (the id of the end user)."""
+    content = _read(content)
+    if _IN_EMBED.get() or not has_text([*content.values()]):
+        return send(content)
     token = _IN_EMBED.set(True)
     try:
-        with _embed_call(ward, model, framework, system, texts) as call:
-            out = send(call.kwargs["input"])
+        with _embed_call(ward, model, framework, system, content) as call:
+            out = send(call.kwargs)
             _end_embed(call, out)
             return out
     finally:
         _IN_EMBED.reset(token)
 
 
-async def embed_async(ward: Ward, framework: str, system: str, model: str, texts: Any,
-                      send: Callable[[Any], Awaitable[Any]]) -> Any:
-    if _IN_EMBED.get() or not is_text_input(texts):
-        return await send(texts)
+async def embed_async(ward: Ward, framework: str, system: str, model: str, content: Mapping,
+                      send: Callable[[dict], Awaitable[Any]]) -> Any:
+    content = _read(content)
+    if _IN_EMBED.get() or not has_text([*content.values()]):
+        return await send(content)
     token = _IN_EMBED.set(True)
     try:
-        with _embed_call(ward, model, framework, system, texts) as call:
-            out = await send(call.kwargs["input"])
+        with _embed_call(ward, model, framework, system, content) as call:
+            out = await send(call.kwargs)
             _end_embed(call, out)
             return out
     finally:
         _IN_EMBED.reset(token)
+
+
+def protected_class(base: type, framework: str, name: Callable[[Any], str], methods: Iterable[str]) -> type:
+    """For the class of an embedding model: a subclass that sends the text, or
+    the list of texts, that these methods get first through the gate, and
+    what the model object's own settings add to each request."""
+    class Protected(base):  # type: ignore[misc, valid-type]
+        pass
+
+    def gate(method: str) -> Callable:
+        original = getattr(base, method)
+        first = [*inspect.signature(original).parameters][1:2]
+
+        def request(self: Any, args: tuple, kwargs: dict) -> tuple:
+            settings = Settings(self, {})
+            texts = args[0] if args else kwargs[first[0]]
+
+            def send(sent: dict) -> Any:
+                settings.apply(sent)
+                call = getattr(super(Protected, settings.llm), method)
+                if args:
+                    return call(sent["input"], *args[1:], **kwargs)
+                return call(**{**kwargs, first[0]: sent["input"]})
+            return (ward_of(self), framework, framework, name(self), {
+                "input": texts if texts is None or isinstance(texts, str) else list(texts), **settings.texts}, send)
+
+        if inspect.iscoroutinefunction(original):
+            @functools.wraps(original)
+            async def acall(self, *args, **kwargs):
+                return await embed_async(*request(self, args, kwargs))
+            return acall
+
+        @functools.wraps(original)
+        def call(self, *args, **kwargs):
+            return embed_sync(*request(self, args, kwargs))
+        return call
+
+    for method in methods:
+        if hasattr(base, method):
+            setattr(Protected, method, gate(method))
+    return Protected
 
 
 def _store_call(ward: Ward, name: str, framework: str, content: dict) -> GuardedCall:

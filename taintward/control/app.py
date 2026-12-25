@@ -200,7 +200,7 @@ class App:
     def put_policy(self, who, h, q, body) -> Response:
         try:
             doc = json.loads(body or b"null")
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: nested too deeply
             return _error(400, "body is not valid JSON")
         if_match = h.get("if-match")
         try:
@@ -274,7 +274,7 @@ class App:
         from taintward.analysis.audit import audit, render_markdown
         try:
             req = json.loads(body or b"null")
-        except ValueError:
+        except (ValueError, RecursionError):
             return _error(400, "body is not valid JSON")
         if not isinstance(req, dict) or "tools" not in req:
             return _error(400, 'body must be {"tools": <MCP tools/list result>, ...}')

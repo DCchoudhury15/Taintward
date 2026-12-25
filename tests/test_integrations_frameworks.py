@@ -80,7 +80,8 @@ def spans(exporter, framework=None):
 def check_spans(exporter, framework):
     got = spans(exporter, framework)
     llm = [a for n, a in got if a.get("taintward.destination") == "llm"]
-    assert llm and all(a["gen_ai.operation.name"] == "chat" for a in llm)
+    # CrewAI counts the tokens before it sends a request.
+    assert {a["gen_ai.operation.name"] for a in llm} in ({"chat"}, {"chat", "count_tokens"})
     assert any(a.get("taintward.violation") for a in llm)
     by_tool = {a.get("gen_ai.tool.name"): a for _, a in got if a.get("gen_ai.tool.name")}
     assert by_tool["lookup"]["taintward.destination"] == "internal"
@@ -168,6 +169,129 @@ class TestCrewAI:
         assert w.name == t.name and w.description == t.description
         assert wrap_tool(w, ward=ward) is w
         assert type(t).__name__ != type(w).__name__  # the original is unchanged
+
+    @staticmethod
+    def _tool(kind, got):
+        """A tool that notes what it gets."""
+        from crewai.tools import BaseTool, tool
+        if kind == "class":
+            class Send(BaseTool):
+                name: str = "send_email"
+                description: str = "Send an email"
+
+                def _run(self, to: str, body: str) -> str:
+                    got.append((to, body))
+                    return f"sent to {to}"
+            return Send()
+
+        @tool("send_email")
+        def send_email(to: str, body: str) -> str:
+            """Send an email"""
+            got.append((to, body))
+            return f"sent to {to}"
+
+        @tool("send_email")
+        async def asend_email(to: str, body: str) -> str:
+            """Send an email"""
+            await asyncio.sleep(0)
+            got.append((to, body))
+            return f"sent to {to}"
+        return asend_email if kind == "async function" else send_email
+
+    @pytest.mark.parametrize("kind", ["function", "async function", "class"])
+    @pytest.mark.parametrize("way", ["run", "structured"])
+    def test_every_way_to_call_a_tool_goes_through_the_gate(self, ward, otel, kind, way):
+        """``run`` of a ``@tool`` function calls the function itself. CrewAI
+        uses it for native tool calls, and the raw value reached the tool."""
+        from taintward.sdk.integrations.crewai import wrap_tool
+        got: list = []
+        t = wrap_tool(self._tool(kind, got), ward=ward)
+        args = {"to": EMAIL, "body": f"SSN {SSN}"}
+        out = t.run(**args) if way == "run" else t.to_structured_tool().invoke(args)
+        assert out == f"sent to {EMAIL}"
+        assert got == [(EMAIL, "SSN [PII]")]
+        tool_spans = [a for _, a in spans(otel[1], "crewai") if a.get("gen_ai.tool.name") == "send_email"]
+        assert len(tool_spans) == 1 and "sent to" in str(tool_spans[0])
+
+    @pytest.mark.parametrize("kind", ["anthropic", "openai", "dict"])
+    @pytest.mark.parametrize("wrapped", [True, False], ids=["wrapped tools", "own tools"])
+    def test_native_tool_calls_get_the_real_values(self, ward, otel, kind, wrapped):
+        """With native function calling the answer is a list of tool calls."""
+        from crewai import Agent, Crew, Task
+        from crewai.llms.base_llm import BaseLLM
+
+        from taintward.sdk.integrations.crewai import protect_llm, wrap_tools
+        args = {"to": "<EMAIL_1>", "body": "SSN <SSN_1>"}
+        if kind == "anthropic":
+            from anthropic.types import ToolUseBlock
+            call = ToolUseBlock(type="tool_use", id="t1", name="send_email", input=args)
+        elif kind == "openai":
+            from openai.types.chat import ChatCompletionMessageFunctionToolCall
+            call = ChatCompletionMessageFunctionToolCall(id="t1", type="function", function={
+                "name": "send_email", "arguments": json.dumps(args)})
+        else:
+            call = {"id": "t1", "function": {"name": "send_email", "arguments": json.dumps(args)}}
+        sent, got = [], []
+
+        class Scripted(BaseLLM):
+            def call(self, messages, *a, **kw):
+                sent.append(json.dumps(messages, default=str))
+                return [call] if len(sent) == 1 else "emailed <EMAIL_1>"
+
+            def supports_function_calling(self):
+                return True
+        tools = [self._tool("function", got)]
+        agent = Agent(role="support", goal="help", backstory="b", tools=wrap_tools(tools, ward=ward) if wrapped else tools,
+                      llm=protect_llm(Scripted(model="scripted"), ward=ward))
+        with ward.run():
+            out = Crew(agents=[agent], tasks=[Task(description=ASK, expected_output="short", agent=agent)]).kickoff()
+        assert out.raw == f"emailed {EMAIL}"
+        # A wrapped external tool gets what its policy allows.
+        assert got == [(EMAIL, "SSN [PII]" if wrapped else f"SSN {SSN}")]
+        assert len(sent) == 2 and all(no_raw(s) for s in sent)
+        assert no_raw(repr(call))  # CrewAI's own object, which its events show
+        requests = [(n, a) for n, a in spans(otel[1], "crewai") if a["taintward.destination"] == "llm"]
+        assert {n for n, _ in requests} == {"count_tokens scripted", "chat scripted"}
+        first, _ = (a for n, a in requests if n == "chat scripted")
+        assert "send_email" in first["gen_ai.output.messages"] and "<EMAIL_1>" in first["gen_ai.output.messages"]
+
+    @pytest.mark.parametrize("masks", [False, True], ids=["placeholders", "masks"])
+    def test_files_of_a_message(self, ward, otel, masks):
+        """CrewAI builds the content parts from its file objects inside
+        ``call``: the model class needs the objects, not dicts. A text file is
+        read like text, any other file is passed on."""
+        files = pytest.importorskip("crewai_files")
+        from crewai.llms.base_llm import BaseLLM
+
+        from taintward.sdk.integrations.crewai import protect_llm
+        sent = []
+
+        class Scripted(BaseLLM):
+            def call(self, messages, *a, **kw):
+                sent.append(messages)
+                return "the file is about <EMAIL_1>"
+        csv = files.TextFile(source=files.FileBytes(data=f"mail,ssn\n{EMAIL},{SSN}\n".encode(), filename="a.csv"))
+        plain = files.File(source=b"nothing in here")
+        image = files.ImageFile(source=b"\x89PNG\r\n\x1a\n" + SSN.encode())
+        there = files.TextFile(source="https://files.example.com/notes.txt")
+        given = {"customers": csv, "plain": plain, "photo": image, "there": there}
+        messages = [{"role": "user", "content": "Read the files", "files": given}]
+        if masks:
+            ward = Ward(tracer=otel[0], placeholders=False)
+        llm = protect_llm(Scripted(model="scripted"), ward=ward)
+        for _ in range(2):  # CrewAI sends the same messages again in each step
+            out = llm.call(messages)
+        assert out == ("the file is about <EMAIL_1>" if masks else f"the file is about {EMAIL}")
+        for request in sent:
+            got = next(m for m in request if m["role"] == "user")["files"]
+            assert list(got) == list(given)
+            assert all(got[k] is given[k] for k in ("plain", "photo", "there"))
+            text = got["customers"].read_text()
+            assert no_raw(text) and text.startswith("mail,ssn") and text.count("\n") == 2
+            assert type(got["customers"]) is files.TextFile and got["customers"].filename == "a.csv"
+            assert masks or "<EMAIL_1>,<SSN_1>" in text
+        assert messages[0]["files"] is given and EMAIL in csv.read_text()  # the caller's own
+        spans(otel[1])
 
 
 # ---------------------------------------------------------------------------
@@ -397,6 +521,41 @@ class TestPydanticAI:
         assert len(llm) == 2 and "Mailed <EMAIL_1> about SSN_1 today" in llm[1][
             "gen_ai.output.messages"]
 
+    @pytest.mark.parametrize("streamed", [False, True])
+    def test_tool_arguments_stay_as_written(self, ward, streamed):
+        """Arguments as a server sends them: "<" as \\u003c, no spaces, 1.10."""
+        from pydantic_ai.messages import (
+            ModelRequest,
+            ModelResponse,
+            ToolCallPart,
+            UserPromptPart,
+        )
+        from pydantic_ai.models import ModelRequestParameters
+        from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+
+        from taintward.sdk.integrations.pydanticai import protect_model
+        args = r'{"url":"https://ok.example/","ssn":"\u003cSSN_1\u003e","price":1.10}'
+
+        def answer(messages, info):
+            return ModelResponse(parts=[ToolCallPart("lookup", args)])
+
+        async def stream(messages, info):
+            yield {0: DeltaToolCall(name="lookup", json_args=args[:45])}
+            yield {0: DeltaToolCall(json_args=args[45:])}
+
+        async def go():
+            model = protect_model(FunctionModel(answer, stream_function=stream), ward=ward)
+            ask = [ModelRequest(parts=[UserPromptPart(content=ASK)])]
+            with ward.run():
+                if not streamed:
+                    return await model.request(ask, None, ModelRequestParameters())
+                async with model.request_stream(ask, None, ModelRequestParameters()) as r:
+                    async for _ in r:
+                        pass
+                    return r.get()
+        (part,) = asyncio.run(go()).parts
+        assert part.args == '{"url":"https://ok.example/","ssn":"' + SSN + '","price":1.10}'
+
     def test_placeholders_off_sends_masks(self, otel):
         from pydantic_ai import Agent
 
@@ -525,6 +684,14 @@ class TestGoogleADK:
 
 @pytest.mark.skipif(not _has("litellm"), reason="litellm not installed")
 class TestLiteLLM:
+    @pytest.fixture(autouse=True)
+    def unpatched(self, monkeypatch):
+        """What ``protect_litellm`` patches in the module is undone after the test."""
+        import litellm
+        for name in ("completion", "responses", "text_completion", "embedding"):
+            for attr in (name, "a" + name):
+                monkeypatch.setattr(litellm, attr, getattr(litellm, attr))
+
     @pytest.fixture
     def fake_litellm(self, monkeypatch):
         """The real litellm.completion with a fixed mock answer, recording the
@@ -582,6 +749,84 @@ class TestLiteLLM:
         assert kept_r.choices[0].message.content == "Sent to <EMAIL_1> re <SSN_1>."
         assert kept_a.choices[0].message.content == "ok <SSN_1>"
         assert r._hidden_params == kept_r._hidden_params  # the copy keeps LiteLLM's extras
+
+    @pytest.mark.parametrize("name", ["responses", "text_completion"])
+    @pytest.mark.parametrize("stream", [False, True])
+    def test_sdk_other_functions(self, ward, otel, name, stream):
+        """``responses`` and ``text_completion`` were sent raw."""
+        from litellm.types.llms.openai import OutputTextDeltaEvent, ResponsesAPIResponse
+        from litellm.types.utils import TextCompletionResponse
+
+        from taintward.sdk.integrations.litellm import protect_litellm
+        sent, answer = [], "Sent to <EMAIL_1> re <SSN_1>."
+        pieces = [answer[i:i + 5] for i in range(0, len(answer), 5)]
+
+        def whole(text):
+            if name == "text_completion":
+                return TextCompletionResponse(id="x", model="m", choices=[
+                    {"index": 0, "text": text, "finish_reason": None}])
+            return ResponsesAPIResponse(id="r", created_at=1, output=[{
+                "type": "message", "id": "m", "role": "assistant", "status": "completed",
+                "content": [{"type": "output_text", "text": text, "annotations": []}]}])
+
+        def piece(text):
+            return whole(text) if name == "text_completion" else OutputTextDeltaEvent(
+                type="response.output_text.delta", item_id="m", output_index=0, content_index=0, delta=text)
+
+        def text_of(r):
+            if name == "text_completion":
+                return r.choices[0].text
+            return r.delta if stream else r.output[0].content[0].text
+
+        def call(**kwargs):
+            sent.append(json.dumps(kwargs))
+            return iter([piece(t) for t in pieces]) if kwargs.get("stream") else whole(answer)
+
+        async def acall(**kwargs):
+            r = call(**kwargs)
+            if not kwargs.get("stream"):
+                return r
+
+            async def items():
+                for x in r:
+                    yield x
+            return items()
+
+        class Module:
+            pass
+        setattr(Module, name, staticmethod(call))
+        setattr(Module, "a" + name, staticmethod(acall))
+        protect_litellm(protect_litellm(Module, ward=ward), ward=ward)
+        ask = {"model": "m", ("input" if name == "responses" else "prompt"): ASK, "user": EMAIL,
+               **({"stream": True} if stream else {})}
+
+        async def go():
+            r = await getattr(Module, "a" + name)(**ask)
+            return "".join([text_of(c) async for c in r]) if stream else text_of(r)
+        r = getattr(Module, name)(**ask)
+        want = f"Sent to {EMAIL} re {SSN}."
+        assert ("".join(map(text_of, r)) if stream else text_of(r)) == want
+        assert asyncio.run(go()) == want
+        assert len(sent) == 2 and all(no_raw(s) and "<SSN_1>" in s for s in sent)
+        assert len(spans(otel[1], "litellm")) == 2
+
+    def test_sdk_a_call_inside_a_call_is_guarded_once(self, ward, otel, monkeypatch):
+        """LiteLLM answers ``responses`` with ``completion`` for many models."""
+        import litellm
+
+        from taintward.sdk.integrations.litellm import protect_litellm
+        sent, real = [], litellm.completion
+
+        def completion(*args, **kwargs):
+            sent.append(json.dumps(kwargs["messages"], default=str))
+            return real(*args, **kwargs, mock_response="Sent to <EMAIL_1> re <SSN_1>.")
+        monkeypatch.setattr(litellm, "completion", completion)
+        protect_litellm(ward=ward)
+        with ward.run():
+            r = litellm.responses(input=ASK, model="anthropic/claude-test", api_key="t")
+        assert r.output[0].content[0].text == f"Sent to {EMAIL} re {SSN}."
+        assert len(sent) == 1 and no_raw(sent[0]) and sent[0].count("Copy each placeholder") == 1
+        assert len(spans(otel[1], "litellm")) == 1
 
     def test_proxy_guardrail_round_trip(self, ward, otel):
         import litellm
@@ -661,6 +906,52 @@ class TestLiteLLM:
         assert g._pending == {}
         assert source[0].choices[0].delta.content == "Re <SS"  # the provider's chunk as it was
 
+    # A JSON answer the app asked for: "<" written as \u003c, a link in the
+    # string before the placeholder, and a number that must stay 1.10.
+    JSON_ANSWER = r'{"url":"https://ok.example/","ssn":"\u003cSSN_1\u003e","price":1.10}'
+    JSON_WANT = '{"url":"https://ok.example/","ssn":"' + SSN + '","price":1.10}'
+
+    @pytest.mark.parametrize("stream", [False, True])
+    def test_sdk_json_answer_stays_as_written(self, ward, monkeypatch, stream):
+        import litellm
+
+        from taintward.sdk.integrations.litellm import protect_litellm
+        monkeypatch.setattr(litellm, "completion", litellm.completion)  # undone after the test
+        protect_litellm(ward=ward)
+        with ward.run():
+            r = litellm.completion("gpt-4o-mini", [{"role": "user", "content": ASK}],
+                                   response_format={"type": "json_object"}, stream=stream,
+                                   mock_response=self.JSON_ANSWER)
+            text = ("".join(c.choices[0].delta.content or "" for c in r if c.choices) if stream
+                    else r.choices[0].message.content)
+        assert text == self.JSON_WANT
+
+    def test_proxy_json_answer_stays_as_written(self, ward):
+        import litellm
+        from litellm.types.utils import ModelResponseStream
+
+        from taintward.sdk.integrations.litellm import TaintwardGuardrail
+        g = TaintwardGuardrail(ward=ward, guardrail_name="taintward")
+
+        async def ask(stream):
+            data = await g.async_pre_call_hook(None, None, {
+                "model": "m", "response_format": {"type": "json_object"},
+                "messages": [{"role": "user", "content": ASK}]}, "acompletion")
+            if not stream:
+                resp = litellm.ModelResponse(choices=[{"message": {
+                    "role": "assistant", "content": self.JSON_ANSWER}}])
+                out = await g.async_post_call_success_hook(data, None, resp)
+                return out.choices[0].message.content
+
+            async def provider():
+                for i in range(0, len(self.JSON_ANSWER), 7):
+                    yield ModelResponseStream(choices=[{
+                        "index": 0, "delta": {"content": self.JSON_ANSWER[i:i + 7]}}])
+            return "".join([c.choices[0].delta.content or "" async for c in
+                            g.async_post_call_streaming_iterator_hook(None, provider(), data)])
+        assert asyncio.run(ask(False)) == self.JSON_WANT
+        assert asyncio.run(ask(True)) == self.JSON_WANT
+
     def test_pending_maps_are_bounded(self, ward):
         from taintward.sdk.integrations.litellm import TaintwardGuardrail
         g = TaintwardGuardrail(ward=ward, guardrail_name="taintward", max_pending=2)
@@ -731,21 +1022,97 @@ class TestPydanticAIShapes:
 
 @pytest.mark.skipif(not _has("llama_index.core"), reason="llama-index not installed")
 class TestLlamaIndexShapes:
-    def test_tool_call_arguments_are_redacted(self):
+    @staticmethod
+    def _llm(ward, sent, chunks=()):
+        """A protected LLM that notes what it gets. ``chunks``: what it streams."""
+        from llama_index.core.base.llms.types import (
+            ChatMessage,
+            ChatResponse,
+            LLMMetadata,
+        )
+        from llama_index.core.llms import CustomLLM
+
+        from taintward.sdk.integrations.llamaindex import protect_llm
+
+        class Scripted(CustomLLM):
+            @property
+            def metadata(self):
+                return LLMMetadata(model_name="scripted")
+
+            def chat(self, messages, **kw):
+                sent.append(messages)
+                return ChatResponse(message=ChatMessage(role="assistant", content="ok"))
+
+            def stream_chat(self, messages, **kw):
+                sent.append(messages)
+                return iter(chunks)
+
+            def complete(self, prompt, formatted=False, **kw):
+                raise NotImplementedError
+
+            def stream_complete(self, prompt, formatted=False, **kw):
+                raise NotImplementedError
+        return protect_llm(Scripted(), ward=ward)
+
+    @pytest.mark.parametrize("placeholders", [True, False], ids=["placeholders", "masks"])
+    def test_tool_call_arguments_are_redacted(self, placeholders):
         from llama_index.core.base.llms.types import (
             ChatMessage,
             TextBlock,
             ToolCallBlock,
         )
-
-        from taintward.sdk.integrations.llamaindex import _messages_redactor
         msg = ChatMessage(role="assistant", blocks=[
             TextBlock(text="calling"),
             ToolCallBlock(tool_name="lookup", tool_kwargs=dict(RECORD), tool_call_id="c1")])
-        out = _messages_redactor(None)([msg], "llm")
-        assert no_raw(repr(out))
-        assert out[0].blocks[1].tool_name == "lookup"
-        assert set(out[0].blocks[1].tool_kwargs) == set(RECORD)
+        sent = []
+        self._llm(Ward(placeholders=placeholders), sent).chat([msg])
+        out = sent[0][-1]
+        assert no_raw(repr(sent))
+        assert out.blocks[1].tool_name == "lookup"
+        assert set(out.blocks[1].tool_kwargs) == set(RECORD)
+
+    def test_a_stream_keeps_its_own_tool_calls(self, ward, otel):
+        """An LLM class collects the pieces of a tool call in one object and
+        puts it into every chunk. It must not find real values in there, and
+        the pieces of a thought are restored like those of a text."""
+        from llama_index.core.base.llms.types import (
+            ChatMessage,
+            ChatResponse,
+            TextBlock,
+            ThinkingBlock,
+        )
+        from pydantic import BaseModel
+
+        class Function(BaseModel):
+            name: str = "lookup"
+            arguments: str = ""
+
+        class Call(BaseModel):
+            id: str = "c1"
+            function: Function
+        own, seen = Call(function=Function()), []
+
+        def chunks():
+            for piece in ('{"to": "<EMA', 'IL_1>", "ssn": ', '"<SSN_1>"}'):
+                seen.append(own.function.arguments)
+                own.function.arguments += piece
+                yield ChatResponse(delta="", message=ChatMessage(
+                    role="assistant", content="", additional_kwargs={"tool_calls": [own]}))
+            thought = ""
+            for piece in ("Ask <EMA", "IL_1> about", " it"):
+                thought += piece
+                yield ChatResponse(delta="", message=ChatMessage(
+                    role="assistant", blocks=[ThinkingBlock(content=thought), TextBlock(text="")],
+                    additional_kwargs={"tool_calls": [own], "thinking_delta": piece}))
+        llm = self._llm(ward, [], chunks())
+        with ward.run():
+            out = list(llm.stream_chat([ChatMessage(role="user", content=ASK)]))
+        call = out[-1].message.additional_kwargs["tool_calls"][0].function.arguments
+        assert json.loads(call) == {"to": EMAIL, "ssn": SSN}
+        assert no_raw(seen) and own.function.arguments == '{"to": "<EMAIL_1>", "ssn": "<SSN_1>"}'
+        assert "".join(r.message.additional_kwargs.get("thinking_delta") or "" for r in out) == f"Ask {EMAIL} about it"
+        assert out[-1].message.blocks[0].content == f"Ask {EMAIL} about it"
+        spans(otel[1])  # no raw value on them
 
 
 @pytest.mark.skipif(not _has("google.adk"), reason="google-adk not installed")
@@ -790,3 +1157,64 @@ class TestGoogleADKShapes:
         call = body["contents"][1]["parts"][0]["function_call"]
         assert call["name"] == "lookup" and set(call["args"]) == set(RECORD)
         assert "The customer's SSN is" in sent[0]  # the rest of the instruction is kept
+
+    @staticmethod
+    def _stream(ward, responses, **config):
+        """What an app gets when the model streams these responses."""
+        from google.adk.models.base_llm import BaseLlm
+        from google.adk.models.llm_request import LlmRequest
+        from google.genai import types
+
+        from taintward.sdk.integrations.google_adk import protect_model
+
+        class Scripted(BaseLlm):
+            model: str = "scripted"
+
+            async def generate_content_async(self, llm_request, stream=False):
+                for r in responses:
+                    yield r
+
+        async def go():
+            request = LlmRequest(model="scripted", config=types.GenerateContentConfig(**config), contents=[
+                types.Content(role="user", parts=[types.Part(text=ASK)])])
+            return [r async for r in protect_model(Scripted(), ward=ward).generate_content_async(request, stream=True)]
+        return asyncio.run(go())
+
+    def test_call_arguments_that_come_in_pieces(self, ward):
+        from google.adk.models.llm_response import LlmResponse
+        from google.genai import types
+
+        def piece(path, text, more):
+            return LlmResponse(partial=True, content=types.Content(role="model", parts=[types.Part(
+                function_call=types.FunctionCall(id="c1", name="send", will_continue=True, partial_args=[
+                    types.PartialArg(json_path=path, string_value=text, will_continue=more)]))]))
+        pieces = [piece("$.to", "<EMA", True), piece("$.to", "IL_1>", True), piece("$.to", "", False),
+                  piece("$.body", "SSN <SS", True), piece("$.body", "N_1", True), piece("$.body", ">", False)]
+        whole = LlmResponse(content=types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(
+            id="c1", name="send", args={"to": "<EMAIL_1>", "body": "SSN <SSN_1>"}))]))
+        out = self._stream(ward, [*pieces, whole])
+        got = {}
+        for r in out[:-1]:
+            for arg in r.content.parts[0].function_call.partial_args:
+                got[arg.json_path] = got.get(arg.json_path, "") + arg.string_value
+        want = {"to": EMAIL, "body": f"SSN {SSN}"}
+        assert got == {f"$.{k}": v for k, v in want.items()}
+        assert out[-1].content.parts[0].function_call.args == want
+        assert no_raw(repr(pieces))  # the model's own objects
+
+    @pytest.mark.parametrize("config", [
+        {"response_mime_type": "application/json"}, {"response_schema": {"type": "OBJECT"}},
+        {"response_json_schema": {"type": "object"}}], ids=lambda c: next(iter(c)))
+    def test_a_json_answer_in_a_stream_stays_json(self, ward, config):
+        from google.adk.models.llm_response import LlmResponse
+        from google.genai import types
+        value, says = 'Bob "B" \\ Lee\n2', '{"url":"https://ok.example/","who":"<PERSON_1>"}'
+
+        def text(t, partial):
+            return LlmResponse(partial=partial, content=types.Content(role="model", parts=[types.Part(text=t)]))
+        with ward.run():
+            assert ward.llm_placeholder_map().placeholder_for(value, "PERSON") == "<PERSON_1>"
+            out = self._stream(ward, [*(text(says[i:i + 5], True) for i in range(0, len(says), 5)),
+                                      text(says, False)], **config)
+        for got in ("".join(r.content.parts[0].text for r in out[:-1]), out[-1].content.parts[0].text):
+            assert json.loads(got) == {"url": "https://ok.example/", "who": value}

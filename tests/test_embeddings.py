@@ -131,6 +131,13 @@ class TestOpenAIEmbeddings:
         client = ward.protect_openai(_openai(bodies))
         client.embeddings.create(model="emb-test", input=[[1, 2, 3]])
         assert bodies[0]["input"] == [[1, 2, 3]]
+        assert rag_spans(otel[1]) == []
+
+    def test_a_number_that_its_key_gives_away_is_masked(self, ward, otel):
+        bodies = []
+        client = ward.protect_openai(_openai(bodies))
+        client.embeddings.create(model="emb-test", input=[{"ssn": 234121234}])
+        assert bodies[0]["input"] == [{"ssn": "[PII]"}]
 
 
 # ---------------------------------------------------------------------------

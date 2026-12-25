@@ -83,6 +83,44 @@ total summe montant importe importo totaal summa
 """.split())
 
 
+# More labels of form fields. The name model takes the next line of a form
+# into a name ("Lynn Rowley\nStraße: ..."). These only count when they are a
+# whole line, so "Baker Street" stays as it is. Words that are also names
+# (Price, Page, Calle, Alter, ...) are left out.
+_LABELS = frozenset("""
+birth birthdate birthplace gender sex age title id code postcode postal zip street signature
+occupation profession position department employer employee salary amount currency invoice
+quantity weight dimensions description introduction summary assessment nationality timestamp
+payee payer policy policyholder insured supplier sender recipient receiver beneficiary voyage
+straße strasse plz postleitzahl geburtstag geburtsort geschlecht beruf titel unterschrift betrag
+währung rechnung beschreibung einleitung zusammenfassung staatsangehörigkeit gewicht menge
+empfänger absender arbeitgeber gehalt versicherungsnehmer
+rue naissance sexe âge titre bénéficiaire expéditeur destinataire montant devise facture
+résumé nationalité poids quantité employeur salaire coordonnées motif spécialité
+nacimiento sexo edad título profesión beneficiario remitente destinatario firma importe moneda
+factura descripción introducción resumen nacionalidad peso cantidad empleador salario código
+apellidos costo efectivo asegurado
+nascita sesso età titolo professione mittente importo valuta fattura descrizione introduzione
+riepilogo nazionalità quantità stipendio codice fiscale dimensioni pagatore superficie assicurato
+straat geboorteplaats geslacht leeftijd beroep ontvanger afzender handtekening bedrag factuur
+beschrijving omschrijving inleiding samenvatting nationaliteit hoeveelheid werkgever salaris
+bankrekening verzekerde
+gata födelseort ålder yrke mottagare avsändare underskrift belopp faktura beskrivning inledning
+sammanfattning nationalitet vikt antal arbetsgivare användningsområde
+""".split())
+# "Geburtsdatum", "telefoonnummer", "Gatuadress", "Anwender-ID"
+_LABEL_END = re.compile(r"(?:adress|adresse|adres|nummer|datum|-id|-code)$")
+_SMALL_WORDS = frozenset("of the de du des la le del di della der die das van het en och and und et y e".split())
+_LABEL_WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
+
+
+def is_label(line: str) -> bool:
+    """All words of ``line`` name a form field: "Data di nascita"."""
+    words = [w for w in _LABEL_WORD.findall(line.lower()) if w not in _SMALL_WORDS]
+    return bool(words) and all(
+        w in NOT_NAMES or w in _LABELS or _LABEL_END.search(w) for w in words)
+
+
 # Possessives, personal pronouns and question words. A name hit that is one
 # of them, or starts with one ("Meine Gedichte", "Your Account"), is not a
 # name. Words that are also common names or surnames (Ella, Han, Mia, Son,

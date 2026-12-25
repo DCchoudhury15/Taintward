@@ -46,7 +46,12 @@ EXTRA_SECRET_TYPES = frozenset({"JWT", "PRIVATE_KEY"})
 _NANP_PARENS = r"(?<![\w+(])\(\s?[2-9]\d{2}\s?\)\s?[2-9]\d{2}[-. ]\d{4}(?![\w-]|[.,]\d)"
 _NANP_SEP = (r"(?<![\w+.\-/])(?:\+?1[-. ])?[2-9]\d{2}([-.])[2-9]\d{2}\1\d{4}"
              r"(?![\w-]|[.,/]\d)")
-_JWT = r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
+# A card number in its usual groups. Presidio's rule can start in the number in
+# front of it ("234-12-1235 4111 1111 1111 1111") and does not look again. Not
+# with four more digits behind it: that is a table of numbers.
+CARD_GROUPS = (r"(?<![\w-])(?:(?:4\d{3}|5[1-5]\d{2}|6(?:011|5\d{2}|4[4-9]\d))([ -])\d{4}\1\d{4}\1\d{4}"
+               r"(?! \d{4}(?!\d))|3[47]\d{2}([ -])\d{6}\2\d{5})(?![\w-])")
+_JWT = r"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
 
 # The BEGIN line, plus the body and END line when they are present. The body
 # group is optional so a truncated key (only the header made it into a log
@@ -66,7 +71,17 @@ EXTRA_PATTERNS: tuple[tuple[str, str, str, float], ...] = (
 def build_extra_recognizers() -> list:
     if PatternRecognizer is None:
         return []
+
+    class CardGroups(PatternRecognizer):
+        def validate_result(self, pattern_text: str) -> bool:
+            return _luhn_ok(re.sub(r"\D", "", pattern_text))
+
     return [
+        CardGroups(
+            name="CARD_GROUPS",
+            patterns=[Pattern("card_groups", CARD_GROUPS, 0.3)],
+            supported_entity="CREDIT_CARD",
+        ),
         PatternRecognizer(
             name="JWT",
             patterns=[Pattern("jwt", _JWT, 0.9)],

@@ -255,7 +255,7 @@ class _Sealer:
         sub = (subject or "").encode()
         if len(sub) > 0xFFFF:
             raise ValueError("subject is longer than 65535 bytes")
-        plain = len(sub).to_bytes(2, "big") + sub + original.encode()
+        plain = len(sub).to_bytes(2, "big") + sub + original.encode("utf-8", "surrogatepass")
         ct = k.aead.encrypt(nonce, plain, token.encode())
         return _MAGIC + bytes([len(kid)]) + kid + nonce, ct
 
@@ -284,7 +284,8 @@ class _Sealer:
                                  "the vault key ring")
             plain = aead.decrypt(nf[-12:], ct, aad)
             n = int.from_bytes(plain[:2], "big")
-            return plain[2 + n:].decode(), plain[2:2 + n].decode() or None, True
+            return (plain[2 + n:].decode("utf-8", "surrogatepass"),
+                    plain[2:2 + n].decode() or None, True)
         for aead in [k.aead, *k.aeads.values()]:
             try:
                 return aead.decrypt(nf, ct, aad).decode(), None, False

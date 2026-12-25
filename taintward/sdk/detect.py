@@ -54,7 +54,16 @@ from collections.abc import Mapping  # not typing.Mapping: isinstance on that is
 from typing import Callable, Iterable, Iterator
 
 from taintward.core.doe import Sensitivity
-from taintward.sdk import _jsondoc, _lang, _names, _regex_need, _split, _walk
+from taintward.sdk import (
+    _email,
+    _escapes,
+    _jsondoc,
+    _lang,
+    _names,
+    _regex_need,
+    _split,
+    _walk,
+)
 from taintward.sdk._regex_need import recognizer_need as _recognizer_need
 from taintward.sdk._regex_need import tester as _need_tester
 from taintward.sdk.envflags import env_flag
@@ -236,23 +245,25 @@ def split_values() -> bool:
 
 def fingerprint(value: str) -> str:
     """Short, non-reversible sha256 fingerprint of a matched value."""
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:8]
+    return hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:8]
 
 
 # (entity type, pattern name, regex, score). Used for the Presidio
-# recognizers and, unchanged, for the regex-only fallback.
+# recognizers and, unchanged, for the regex-only fallback. A group named
+# "value" is what is found, without the word that says what it is: a tool that
+# is given the placeholder needs the key, not "api_key=" and the key.
 SECRET_PATTERNS: tuple[tuple[str, str, str, float], ...] = (
     # AKIA = long-lived key, ASIA = temporary (STS) key.
-    ("AWS_ACCESS_KEY", "aws_akia", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}", 0.95),
+    ("AWS_ACCESS_KEY", "aws_akia", r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}", 0.95),
     ("GITHUB_TOKEN", "ghp", r"gh[pousr]_[A-Za-z0-9]{36}", 0.95),
     # Fine-grained personal access token: github_pat_<22>_<59>.
     ("GITHUB_TOKEN", "github_pat", r"github_pat_[A-Za-z0-9]{20,}_[A-Za-z0-9]{40,}", 0.95),
     ("GENERIC_API_KEY", "generic",
-     r"(?i)(api[_-]?key|secret|token)[\"' :=]{1,4}[A-Za-z0-9_\-]{20,}", 0.5),
+     r"(?i)(api[_-]?key|secret|token)[\"' :=]{1,4}(?P<value>[A-Za-z0-9_\-]{20,})", 0.5),
     # Stripe-style and Slack-style prefixed keys.
-    ("GENERIC_API_KEY", "prefixed", r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}", 0.9),
-    ("GENERIC_API_KEY", "slack", r"\bxox[abprs]-[A-Za-z0-9-]{10,}", 0.9),
-    ("GENERIC_API_KEY", "bearer", r"\bBearer\s+[A-Za-z0-9._~+/=-]{20,}", 0.6),
+    ("GENERIC_API_KEY", "prefixed", r"(?<![A-Za-z0-9])(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}", 0.9),
+    ("GENERIC_API_KEY", "slack", r"(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}", 0.9),
+    ("GENERIC_API_KEY", "bearer", r"\bBearer\s+(?P<value>[A-Za-z0-9._~+/=-]{20,})", 0.6),
 )
 
 
@@ -329,18 +340,23 @@ def _get_analyzer():
 
 
 class Detection:
-    """A single detected sensitive span."""
+    """A single detected sensitive span.
 
-    __slots__ = ("entity_type", "start", "end", "score", "sensitivity", "fingerprint")
+    ``level``: how often the escapes in the text have to be decoded to get the
+    real value (see _escapes): 1 for "Jos\\u00e9" in a log line. In a JSON
+    document it is counted from the string that the value is in."""
+
+    __slots__ = ("entity_type", "start", "end", "score", "sensitivity", "fingerprint", "level")
 
     def __init__(self, entity_type: str, start: int, end: int, score: float,
-                 sensitivity: Sensitivity, fingerprint: str):
+                 sensitivity: Sensitivity, fingerprint: str, level: int = 0):
         self.entity_type = entity_type
         self.start = start
         self.end = end
         self.score = score
         self.sensitivity = sensitivity
         self.fingerprint = fingerprint
+        self.level = level
 
     @property
     def is_sensitive(self) -> bool:
@@ -363,10 +379,29 @@ def _classify(entity_type: str) -> Sensitivity:
     return Sensitivity.PII
 
 
-# Zero-width / invisible characters someone could slip between the digits of
-# an SSN etc. to dodge a plain regex without changing how the text looks when
-# rendered.
-_ZERO_WIDTH_CHARS = "\u200b\u200c\u200d\u2060\ufeff"
+# Characters that no program shows (Unicode's default ignorable ones): zero
+# width spaces, soft hyphens, the direction marks around a copied phone number.
+# One of them between the digits of an SSN hides it from a plain regex.
+_INVISIBLE = frozenset(map(chr, (
+    0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x17B4, 0x17B5, *range(0x180B, 0x1810),
+    *range(0x200B, 0x2010), *range(0x202A, 0x202F), *range(0x2060, 0x2070), 0x3164,
+    *range(0xFE00, 0xFE10), 0xFEFF, 0xFFA0, *range(0xFFF0, 0xFFF9), *range(0x1BCA0, 0x1BCA4),
+    *range(0x1D173, 0x1D17B), *range(0xE0000, 0xE1000))))
+
+# The dashes of a word processor. Next to a digit they stand for a hyphen.
+_DASHES = frozenset("\u02d7\u2010\u2011\u2012\u2013\u2014\u2015\u2043\u2212\ufe58\ufe63")
+
+# Letters of scripts that are written without spaces between words: Thai and
+# its neighbours, Chinese, Japanese, and Korean, which puts word endings
+# directly behind a value. For a regex they are word characters, so a number
+# next to one had no word boundary.
+_UNSPACED = re.compile("[\u0e00-\u109f\u1100-\u11ff\u1780-\u17ff\u2e80-\u9fff\ua960-\ua97f"
+                       "\uac00-\ud7ff\uf900-\ufaff\U00020000-\U0003ffff]")
+
+# A terminal code: a colour, a cursor move, a character set. Its last letter
+# is right before the text it is for ("\\x1b[32m234-12-1234").
+_TERMINAL = re.compile(r"\x1b(?:\[([0-?]*)[ -/]*[@-~]|[ -/]+[0-~])")
+_LONG_NUMBER = re.compile(r"\d{4}")
 
 # Characters that are never part of a sensitive value but can end up on the
 # edge of a detected span.
@@ -374,9 +409,12 @@ _SPAN_EDGE_TRIM = "'\"` \t\r\n"
 
 
 def _normalize_for_detection(text: str) -> tuple[str, list[int] | None]:
-    """NFKC-fold the text (fullwidth Unicode digits, etc. collapse to plain
-    ASCII) and strip zero-width characters, so a homoglyph or an invisible
-    character doesn't let sensitive data slip past the regex/NER recognizers.
+    """The text as a reader sees it, for the rules and the name model: NFKC
+    folded (fullwidth digits and the like become plain ASCII), digits of other
+    scripts as ASCII ones, a word processor's dash next to a digit as a
+    hyphen, without invisible characters and terminal codes, and with a space
+    between a value and the letters of a script that has none. So none of
+    these lets a value slip past them.
 
     Returns the normalized text plus a map from each of its character
     positions back to the matching position in the original text, so
@@ -386,19 +424,65 @@ def _normalize_for_detection(text: str) -> tuple[str, list[int] | None]:
 
     Each character is folded on its own, so a character that NFKC expands
     (a ligature such as U+FB01 "fi") still maps back to its own position.
+
+    Half an emoji (a lone surrogate, left when a program cut the text in the
+    middle of one) becomes U+FFFD: spaCy raises on it. Tag characters, an
+    invisible copy of ASCII, are read as what they copy.
     """
-    if text.isascii():
+    if text.isascii() and "\x1b" not in text:
         return text, None
-    kept_chars: list[str] = []
-    position_map: list[int] = []
+    kept: list[str] = []
+    pos: list[int] = []
+    skip = 0
+    letter = False  # the last character is a letter of a script without spaces
     for i, ch in enumerate(text):
-        if ch in _ZERO_WIDTH_CHARS:
+        if i < skip:
             continue
-        folded = unicodedata.normalize("NFKC", ch) if ord(ch) > 127 else ch
+        if ch < "\x80":
+            if letter:
+                letter = False
+                if ch.isalnum() or ch in "+(_":
+                    kept.append(" ")
+                    pos.append(i - 1)
+            if ch == "\x1b":
+                m = _TERMINAL.match(text, i)
+                skip = i + 1 if m is None else m.end()
+                if m is None or m[1] and _LONG_NUMBER.search(m[1]):
+                    # Not a code, or a number that no code has: it is read.
+                    number = "" if m is None else m[1]
+                    kept.append(" ")
+                    kept.extend(number)
+                    kept.append(" ")
+                    pos.append(i)
+                    pos.extend(range(i + 2, i + 2 + len(number)))
+                    pos.append(skip - 1)
+                continue
+            kept.append(ch)
+            pos.append(i)
+            continue
+        if ch in _INVISIBLE:
+            if not "\U000e0020" <= ch <= "\U000e007e":
+                continue
+            ch = chr(ord(ch) - 0xE0000)
+        elif "\ud800" <= ch <= "\udfff":
+            ch = "\ufffd"
+        elif ch in _DASHES:
+            if kept and kept[-1].isdigit() or text[i + 1:i + 2].isdecimal():
+                ch = "-"
+        elif ch.isdecimal():
+            ch = str(unicodedata.decimal(ch))
+        folded = unicodedata.normalize("NFKC", ch)
+        was, letter = letter, _UNSPACED.match(folded) is not None
+        if was != letter and kept and folded:
+            # "(" and "+" start a phone number, ")" can end a value
+            edge, more = (kept[-1], ")") if letter else (folded[0], "+(_")
+            if edge.isascii() and edge.isalnum() or edge in more:
+                kept.append(" ")
+                pos.append(i - 1)
         for c in folded:
-            kept_chars.append(c)
-            position_map.append(i)
-    return "".join(kept_chars), position_map
+            kept.append(c)
+            pos.append(i)
+    return "".join(kept), pos
 
 
 # ---------------------------------------------------------------------------
@@ -460,6 +544,8 @@ except Exception:  # noqa: BLE001 - presidio missing or broken
 _PRESIDIO_OK = _PatternRecognizer is not None and PatternRecognizer is not None
 
 _PERSON_BAD = re.compile(r"[\d_=@/\\:<>{}\[\]]")
+_LINE = re.compile(r"[^\r\n]+")
+_GOES_ON = re.compile(r"[^\S\r\n]*[^\s:]")
 
 
 # Values with no function word at all (a lone name, a short label) stay with
@@ -581,6 +667,20 @@ def _lower_words(seg: "_Segment") -> frozenset:
         seg.lower_words = frozenset(
             w for w in _PLAIN_WORD.findall(seg.norm[:_LOWER_SCAN]) if w.islower())
     return seg.lower_words
+
+
+def _name_lines(text: str, a: int, b: int) -> list[tuple[int, int]]:
+    """The names in a PERSON hit that goes over the end of a line. The model
+    takes "Bob Stone\\nSales" for one name, and the next label of a form
+    ("Bob Stone\\nStreet: ...") too. Only a first name at the end of a line of
+    prose and what comes after it are one ("please ask Bob\\nStone about it")."""
+    lines = [m.span() for m in _LINE.finditer(text, a, b)]
+    if len(lines) == 2 and _GOES_ON.match(text, b):
+        i, j = lines[0]
+        before = text[max(text.rfind("\n", 0, a), text.rfind("\r", 0, a)) + 1:a]
+        if len(text[i:j].split()) == 1 and any(c.isalnum() for c in before):
+            return [(a, b)]
+    return [(i, j) for i, j in lines if not _lang.is_label(text[i:j])]
 
 
 def _name_filter(seg: "_Segment", a: int, b: int) -> tuple[int, int] | None:
@@ -746,17 +846,6 @@ def _best_score(rec, has_context: bool) -> float:
     return best
 
 
-def _check_domains_offline(rec) -> None:
-    """Let Presidio's email rule check a domain against the list that comes
-    with tldextract. Its own ``tldextract.extract`` downloads the list from
-    publicsuffix.org on the first email. Detection must not call out, and
-    behind a firewall that drops packets the call hung there."""
-    import tldextract
-
-    extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
-    rec.validate_result = lambda text: extract(text).fqdn != ""
-
-
 class _Engine:
     """Runs Presidio's recognizers without ``AnalyzerEngine.analyze``."""
 
@@ -785,8 +874,8 @@ class _Engine:
             if not r.is_loaded:
                 r.load()
                 r.is_loaded = True
-            if type(r).__name__ == "EmailRecognizer":
-                _check_domains_offline(r)
+            if r.supported_entities == ["EMAIL_ADDRESS"]:
+                r.taintward_find = _email.find
             ctx = [w.lower() for w in (r.context or [])]
             for ent in r.supported_entities:
                 ctx += EXTRA_CONTEXT.get(ent, [])
@@ -834,7 +923,11 @@ class _Engine:
     def _match(rec, text: str) -> list[tuple[str, int, int, float]]:
         """Run one recognizer. Plain PatternRecognizers are run here, with the
         same regexes and validation as Presidio but without its per-call
-        remove_duplicates (quadratic in the number of hits on long text)."""
+        remove_duplicates (quadratic in the number of hits on long text).
+        For email addresses the SDK has its own rule."""
+        find = getattr(rec, "taintward_find", None)
+        if find is not None:
+            return find(text)
         if _PatternRecognizer is not None and type(rec).analyze is _PatternRecognizer.analyze:
             flags = rec.global_regex_flags
             ent = rec.supported_entities[0]
@@ -843,9 +936,10 @@ class _Engine:
                 if not pat.compiled_regex or pat.compiled_with_flags != flags:
                     pat.compiled_with_flags = flags
                     pat.compiled_regex = _presidio_re.compile(pat.regex, flags=flags)
+                group = "value" if "value" in pat.compiled_regex.groupindex else 0
                 try:
                     for m in pat.compiled_regex.finditer(text, timeout=_REGEX_TIMEOUT):
-                        start, end = m.span()
+                        start, end = m.span(group)
                         if start == end:
                             continue
                         cur = text[start:end]
@@ -1027,26 +1121,29 @@ class _Engine:
                 if ent.end_char > piece_end:
                     continue  # crosses into the next value
                 etype = _SPACY_TO_PRESIDIO[ent.label_]
-                a, b = ent.start_char, ent.end_char
-                text = ent.text
-                if etype == "PERSON" and _PERSON_BAD.search(text):
-                    # 'full_name="Lena Chen' in a log line: keep the name part.
-                    cut = max(text.rfind(c) for c in "=\"':") + 1
-                    a += cut
-                    text = text[cut:]
-                    if not text or _PERSON_BAD.search(text):
-                        continue  # IDs, zip codes
-                if etype in ("PERSON", "LOCATION") and not _CAPITALIZED.search(text):
-                    continue  # "info svc" in a log line
                 seg, off = refs[i]
                 base = off - starts[i]
-                if etype in ("PERSON", "LOCATION"):
-                    span = _name_filter(seg, base + a, base + a + len(text))
-                    if span is None:
-                        continue
-                    seg.results.append((etype, span[0], span[1], _NER_SCORE, ()))
+                if etype not in ("PERSON", "LOCATION"):
+                    seg.results.append((etype, base + ent.start_char, base + ent.end_char,
+                                        _NER_SCORE, ()))
                     continue
-                seg.results.append((etype, base + a, base + b, _NER_SCORE, ()))
+                spans = [(ent.start_char, ent.end_char)]
+                if etype == "PERSON" and ("\n" in ent.text or "\r" in ent.text):
+                    spans = _name_lines(packed, *spans[0])
+                for a, b in spans:
+                    text = packed[a:b]
+                    if etype == "PERSON" and _PERSON_BAD.search(text):
+                        # 'full_name="Lena Chen' in a log line: keep the name part.
+                        cut = max(text.rfind(c) for c in "=\"':") + 1
+                        a += cut
+                        text = text[cut:]
+                        if not text or _PERSON_BAD.search(text):
+                            continue  # IDs, zip codes
+                    if not _CAPITALIZED.search(text):
+                        continue  # "info svc" in a log line
+                    span = _name_filter(seg, base + a, base + a + len(text))
+                    if span is not None:
+                        seg.results.append((etype, span[0], span[1], _NER_SCORE, ()))
 
 
     # -- context recognizers (key / window based) -----------------------------
@@ -1131,6 +1228,48 @@ def _recognizer_failed(seg: _Segment, name: str, exc: BaseException) -> None:
     seg.failed = True
     log.error("taintward: recognizer %s raised %s on a value of %d characters; the value "
               "is masked whole instead of scanned", name, type(exc).__name__, len(seg.text))
+
+
+_PROBE = "Anna Miller lives in Paris."
+
+
+def _ner_failed(engine: _Engine, segs: list[_Segment], exc: BaseException) -> None:
+    """spaCy raised on ``segs``. A model that cannot read a plain sentence
+    either is broken and is not used any more. Otherwise one of the values
+    made it raise: they are read again in smaller and smaller groups, and only
+    the bad one is masked whole. One message could else switch the names off
+    for every later call."""
+    def broken(nlp, disable: list[str]) -> bool:
+        try:
+            list(_run_spacy(nlp, disable, [_PROBE]))
+        except Exception:  # noqa: BLE001
+            return True
+        return False
+
+    def read(group: list[_Segment]) -> None:
+        try:
+            engine.run_ner(group)
+        except Exception as again:  # noqa: BLE001
+            if len(group) == 1:
+                _recognizer_failed(group[0], "spaCy", again)
+                return
+            half = len(group) // 2
+            read(group[:half])
+            read(group[half:])
+
+    if engine.nlp is None:
+        return  # switched off by another thread
+    if broken(engine.nlp, engine.ner_disable):
+        engine.nlp = None
+        _degrade(exc)
+        return
+    if engine.nlp_other is not None and broken(engine.nlp_other, engine.other_disable):
+        engine.nlp_other = None  # as when it is not installed
+        _health["multilingual_model"] = None
+        log.error("taintward: the multilingual name model raises %s on every text and is not "
+                  "used any more; names in other languages use the English model",
+                  type(exc).__name__)
+    read(segs)
 
 
 def _context_hit(seg: _Segment, start: int, ctx: tuple) -> bool:
@@ -1552,7 +1691,7 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
                     if groups:
                         split[i] = groups
     if not docs:
-        return _analyze_values(items, threshold)
+        return _analyze_escaped(items, threshold)
     flat: list[tuple[str, str]] = []
     where: list[tuple[int, int]] = []  # per item: first index in flat, count (-1: as is)
     for i, item in enumerate(items):
@@ -1563,7 +1702,7 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
         else:
             where.append((len(flat), len(doc)))
             flat.extend((p[0], p[1]) for p in doc)
-    res = _analyze_values(flat, threshold)
+    res = _analyze_escaped(flat, threshold)
     out: list[list[Detection]] = []
     for i, (first, count) in enumerate(where):
         if count < 0:
@@ -1573,7 +1712,8 @@ def _analyze(items: list[tuple[str, str]], threshold: float) -> list[list[Detect
         for part, found in zip(docs[i], res[first:first + count]):
             for d in found:
                 a, b = _jsondoc.span(part, d.start, d.end)
-                dets.append(Detection(d.entity_type, a, b, d.score, d.sensitivity, d.fingerprint))
+                dets.append(Detection(d.entity_type, a, b, d.score, d.sensitivity, d.fingerprint,
+                                      d.level))
         if i in split:
             doc = docs[i]
             for (etype, joined, ckey, idx), whole in zip(split[i], _split_ok(split[i])):
@@ -1646,6 +1786,66 @@ def _merge_copies(seg: _Segment, others: list[_Segment]) -> None:
                 seg.results.append(r)
         if not c.ner_other:
             seg.ner_other = False
+        seg.failed = seg.failed or c.failed
+
+
+def _analyze_escaped(items: list[tuple[str, str]], threshold: float) -> list[list[Detection]]:
+    """_analyze_values, and the parts of a value that have escapes in them
+    also with those decoded (see _escapes)."""
+    if not _json_text:
+        return _analyze_values(items, threshold)
+    limit = max_chars()
+    found: dict[str, list[_escapes.Reading]] = {}
+    first: dict[tuple[str, str], int] = {}  # -> index of its first reading
+    extra: list[tuple[str, str]] = []
+    for item in items:
+        text, key = item
+        if item in first or limit > 0 and len(text) > limit:
+            continue
+        read = found.get(text)
+        if read is None:
+            read = found[text] = _escapes.readings(text)
+        if read:
+            # After all values: the name model reads each next to the same
+            # neighbours as before.
+            first[item] = len(items) + len(extra)
+            extra.extend((r.text, key) for r in read)
+    if not extra:
+        return _analyze_values(items, threshold)
+    res = _analyze_values(items + extra, threshold)
+    out = res[:len(items)]
+    for i, item in enumerate(items):
+        at = first.get(item)
+        if at is not None:
+            read = found[item[0]]
+            out[i] = _settle(item[0], res[i], read, res[at:at + len(read)])
+    return out
+
+
+def _settle(text: str, dets: list[Detection], read: list["_escapes.Reading"],
+            more: list[list[Detection]]) -> list[Detection]:
+    """What was found in a value and in its readings, as one list."""
+    def hit(d: Detection, source: str, reading: "_escapes.Reading | None" = None) -> _escapes.Hit:
+        return _escapes.Hit(d, d.start, d.end, source, reading,
+                            secret=d.sensitivity == Sensitivity.SECRET)
+
+    hits = [hit(d, text) for d in dets]
+    hits += (hit(d, r.text, r) for r, ds in zip(read, more) for d in ds
+             if r.counts(d.entity_type, d.start, d.end))
+    if not hits:
+        return []
+    out = []
+    for h in _escapes.settle(text, hits, read):
+        d = h.found
+        if h.same and not h.level:
+            out.append(d)
+            continue
+        fp = d.fingerprint
+        if not h.same:
+            real = _escapes.value(read, h.start, h.end, h.level) if h.level else None
+            fp = fingerprint(real[0] if real else text[h.start:h.end])
+        out.append(Detection(d.entity_type, h.start, h.end, d.score, d.sensitivity, fp, h.level))
+    return out
 
 
 def _analyze_values(items: list[tuple[str, str]], threshold: float) -> list[list[Detection]]:
@@ -1720,9 +1920,8 @@ def _analyze_values(items: list[tuple[str, str]], threshold: float) -> list[list
                 jobs = sorted(jobs + extra, key=lambda job: job[0])
         try:
             engine.run_ner([job[1] for job in jobs])
-        except Exception as exc:  # noqa: BLE001 - spaCy broke at run time
-            engine.nlp = None
-            _degrade(exc)
+        except Exception as exc:  # noqa: BLE001
+            _ner_failed(engine, [job[1] for job in jobs], exc)
         if copies:
             # spaCy's answer for a value depends on its neighbours: it found
             # "Sofia Khan" in 1 of 11 rows of a table, and the other 10 went

@@ -298,6 +298,21 @@ class TestLangChain:
         assert seen["send_email"]["to"] == "auditor@example.com"
         assert SSN not in seen["send_email"]["body"]
 
+    def test_the_signatures_of_gemini_go_back_as_they_came(self):
+        """Google refuses a changed one, and detection finds something in a
+        long one by chance."""
+        from langchain_core.messages import AIMessage
+
+        from taintward.sdk.integrations.langchain import redact_message
+        signed = {"__gemini_function_call_thought_signatures__": {"c1": f"EqMB/{SSN}/Zk9Q=="}}
+        call = {"name": "lookup", "args": {"ssn": SSN}, "id": "c1", "type": "tool_call"}
+        out = redact_message(AIMessage(
+            content=[{"type": "text", "text": f"SSN {SSN}", "extras": {"signature": f"Eq/{SSN}/x"}}],
+            tool_calls=[call], additional_kwargs={**signed, "note": SSN}))
+        assert out.additional_kwargs == {**signed, "note": "[PII]"}
+        assert out.content[0]["extras"] == {"signature": f"Eq/{SSN}/x"}
+        assert SSN not in out.content[0]["text"] and SSN not in str(out.tool_calls)
+
     @pytest.mark.parametrize("builder", ["langchain.create_agent", "langgraph.create_react_agent"])
     def test_agent_loop(self, ward, otel, builder):
         _, exporter = otel
@@ -568,6 +583,19 @@ class TestOpenAIAgents:
                    (o.name, o.description, o.params_json_schema, o.strict_json_schema)
             assert w.on_invoke_tool is not o.on_invoke_tool
         assert ward.wrap_function_tools(wrapped)[0].on_invoke_tool is wrapped[0].on_invoke_tool
+
+    @pytest.mark.parametrize("text", ["not json {ssn}", "[" * 100_000 + "{ssn}"], ids=["text", "nested too deeply"])
+    def test_arguments_that_are_no_json_object_are_masked_text(self, ward, text):
+        from agents import FunctionTool
+        seen = []
+
+        async def run(ctx, args):
+            seen.append(args)
+            return "ok"
+
+        tool = FunctionTool("send_email", "Send an email.", {"type": "object", "properties": {}}, run)
+        asyncio.run(ward.wrap_function_tools([tool])[0].on_invoke_tool(None, text.format(ssn=SSN)))
+        assert len(seen) == 1 and seen[0][:8] == text[:8] and SSN not in seen[0]
 
     def test_agent_run_with_protected_client(self, ward, otel):
         import httpx

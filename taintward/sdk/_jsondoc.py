@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import json
 import re
-from bisect import bisect_left, bisect_right
 from typing import Any, Iterator
 
 from taintward.sdk import _names, _split
@@ -146,6 +145,12 @@ def _join_surrogates(text: str, pos: list[int]) -> tuple[str, list[int]]:
     return "".join(out), opos
 
 
+def unescape(raw: str, base: int) -> tuple[str, list[int]]:
+    """``_unescape``, with surrogate pairs joined as json.loads does."""
+    text, pos = _unescape(raw, base)
+    return _join_surrogates(text, pos) if "\\u" in raw else (text, pos)
+
+
 Part = tuple[str, str, int, "list[int] | None"]
 
 
@@ -201,9 +206,7 @@ def parts(text: str, key: str, name_keys: bool, groups: list | None = None,
         raw = text[base:m.end() - 1]
         if "\\" not in raw:
             return raw, base, None
-        decoded, pos = _unescape(raw, base)
-        if "\\u" in raw:
-            decoded, pos = _join_surrogates(decoded, pos)
+        decoded, pos = unescape(raw, base)
         return decoded, base, pos
 
     def nested(v: str, k: str, depth: int, base: int, pos: list[int] | None) -> bool:
@@ -318,45 +321,6 @@ def quoted(value: str, level: int) -> str:
     out = json.dumps(value)
     for _ in range(level):
         out = json.dumps(out)[1:-1]
-    return out
-
-
-def real_values(text: str, spans: list[tuple[int, int]]) -> dict[tuple[int, int], str]:
-    """The real value of each span of the JSON document ``text`` that has an
-    escape in it: "12 Main St\\nX" there is "12 Main St" + newline + "X". The
-    placeholder map keeps the real value, and restore escapes it again where
-    it writes into JSON; otherwise the value came back with its escapes
-    doubled. Spans without an escape, and text that is not JSON, are left
-    out."""
-    todo = [(a, b) for a, b in spans if text.find("\\", a, b) >= 0]
-    if not todo or text.lstrip()[:1] not in ("{", "["):
-        return {}
-    out: dict[tuple[int, int], str] = {}
-    escaped = [(p[0], p[3]) for p in parts(text, "", False) or () if p[3] is not None]
-    starts = [pos[0] for _, pos in escaped]
-    left = []
-    for a, b in todo:
-        i = bisect_right(starts, a) - 1
-        if i >= 0:
-            value, pos = escaped[i]
-            lo, hi = bisect_left(pos, a), bisect_left(pos, b)
-            if hi < len(pos) and pos[lo] == a and pos[hi] == b:
-                out[a, b] = value[lo:hi]
-                continue
-        left.append((a, b))
-    if left:
-        # a key twice in one object, or a span that is not inside one value
-        try:
-            json.loads(text)
-        except (ValueError, RecursionError):
-            return out
-        for a, b in left:
-            try:
-                real = json.loads(f'"{text[a:b]}"')
-            except ValueError:
-                continue
-            if isinstance(real, str):
-                out[a, b] = real
     return out
 
 

@@ -32,7 +32,7 @@ TEXT = f"Please write to Jo Fox at {EMAIL}, my ssn is {SSN}."
 # Parameters that carry user content. ("text" is left out: in these APIs it
 # holds output format settings.)
 CONTENT = ("messages", "input", "prompt", "instructions", "system", "content", "query",
-           "suffix", "documents", "requests", "file", "files")
+           "suffix", "documents", "requests", "items", "questions", "file", "files")
 # Raw HTTP helpers on the client itself send whatever they are given.
 RAW_HELPERS = {"post", "put", "patch", "delete", "get", "get_api_list", "request"}
 FILE_PARAMS = {"file", "video", "image", "audio_sample", "mask"}
@@ -114,6 +114,10 @@ needs = {sdk: pytest.mark.skipif(importlib.util.find_spec(sdk) is None, reason=f
 def _value(name: str):
     if name == "messages":
         return [{"role": "user", "content": TEXT}]
+    if name == "items":
+        return [{"type": "message", "role": "user", "content": TEXT}]
+    if name == "questions":
+        return [{"type": "predicate", "instructions": TEXT}]
     if name == "requests":
         return [{"custom_id": "a", "params": {"model": "m", "max_tokens": 1,
                                               "messages": [{"role": "user", "content": TEXT}]}}]
@@ -123,7 +127,9 @@ def _value(name: str):
         return [("note.txt", TEXT.encode(), "text/plain")]
     if name == "documents":
         return [TEXT]
-    return TEXT
+    if name == "metadata":
+        return {"user_id": EMAIL}
+    return EMAIL if name in IDENTIFIERS else TEXT
 
 
 def _filler(name: str, param: inspect.Parameter):
@@ -192,9 +198,15 @@ def _consume(result) -> None:
         pass
 
 
-def _survey(sdk: str):
+# Fields next to the content that can say who the user is.
+IDENTIFIERS = ("metadata", "user", "safety_identifier", "prompt_cache_key")
+
+
+def _survey(sdk: str, *, beside: bool = False):
     """Call every content method of a protected client once per field.
-    Returns {(call, field): "leak" | "safe" | "not sent"}."""
+    Returns {(call, field): "leak" | "safe" | "not sent"}. ``beside``: with
+    the text not in that field, but in what stands next to it: identifiers,
+    and each field given in ``extra_body``."""
     mod = importlib.import_module(sdk)
     base = importlib.import_module(f"{sdk}._base_client")
     httpx = getattr(base, "httpx2", None) or base.httpx
@@ -215,11 +227,20 @@ def _survey(sdk: str):
                                                  max_retries=0, http_client=http), ward=ward)
     calls: list = []
     _calls(client, [], set(), calls)
+    if beside:
+        calls = [(path, method, params, name) for path, method, params in
+                 {path: (path, method, params) for path, method, params, _ in calls}.values()
+                 for name in (*(n for n in IDENTIFIERS if n in params), *(
+                     f"extra_body.{n}" for n in (*IDENTIFIERS, *(c for c in CONTENT if c in params and c != "file"))
+                     if "extra_body" in params))]
     found = {}
     for path, method, params, field in calls:
         args, kwargs = [], {}
+        extra = field.removeprefix("extra_body.")
+        if extra != field:
+            kwargs["extra_body"] = {extra: _value(extra)}
         for name, p in params.items():
-            if name == "self" or p.kind in (p.VAR_KEYWORD, p.VAR_POSITIONAL):
+            if name == "self" or name in kwargs or p.kind in (p.VAR_KEYWORD, p.VAR_POSITIONAL):
                 continue
             if name == field:
                 val = _value(field)
@@ -261,8 +282,7 @@ CANNOT_CALL = {
     ("openai", "vector_stores.file_batches.create", "files"): "takes file ids",
     ("openai", "vector_stores.file_batches.create_and_poll", "files"): "takes file ids",
     ("anthropic", "beta.messages.thread", "messages"):
-        "returns a thread the server holds; it sends on later calls (not covered: "
-        "placeholders would not match between turns)",
+        "returns a thread, which sends when it gets a message (see test_stored_conversations.py)",
 }
 
 
@@ -290,3 +310,13 @@ def test_every_content_call_is_covered_or_listed(sdk):
                           ("messages.count_tokens", "messages"), ("beta.messages.create", "messages")]}
     for key in must[sdk]:
         assert found.get(key) == "safe", f"{sdk} {key}: {found.get(key)}"
+
+
+@pytest.mark.parametrize("sdk", [pytest.param(s, marks=needs[s]) for s in ("openai", "anthropic")])
+def test_what_stands_next_to_the_content_is_covered_too(sdk):
+    """For each call whose content is covered."""
+    content = _survey(sdk)
+    covered = {c for c, _ in content} - {c for (c, _), v in content.items() if v != "safe"}
+    found = {k: v for k, v in _survey(sdk, beside=True).items() if k[0] in covered}
+    assert len(found) > 20
+    assert sorted(k for k, v in found.items() if v == "leak") == []

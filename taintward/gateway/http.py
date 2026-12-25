@@ -203,7 +203,7 @@ class GatewayHTTPApp:
             return
         try:
             msg = json.loads(body)
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: nested too deeply
             msg = None
         if not isinstance(msg, dict) or msg.get("method") != "initialize":
             await _rpc_error(send, 400, -32600,

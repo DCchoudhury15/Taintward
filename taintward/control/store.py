@@ -167,7 +167,10 @@ class TenantStore:
         received_ns = received_ns if received_ns is not None else time.time_ns()
         self.spans_dir.mkdir(parents=True, exist_ok=True)
         path = self.spans_dir / f"{_utc_day(received_ns)}.jsonl"
-        line = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
+        try:
+            line = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
+        except UnicodeEncodeError:  # half an emoji: only an escape can hold it
+            line = json.dumps(doc, separators=(",", ":")).encode() + b"\n"
         with locked(self.spans_dir / ".lock"):
             fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
             try:

@@ -36,7 +36,7 @@ from taintward.sdk.destinations import DEST_EXTERNAL, DEST_INTERNAL, DEST_LLM, D
 from taintward.sdk.integrations import Ward
 from taintward.sdk.placeholders import PlaceholderMap
 from taintward.sdk.redact import get_redactor, redact_payload
-from taintward.sdk.vault import MemoryVault
+from taintward.sdk.vault import MemoryVault, VaultError
 
 SSN = "234-12-1234"
 AWS = "AKIAIOSFODNN7EXAMPLE"
@@ -148,12 +148,58 @@ class TestPlaceholderMap:
     def test_find_known_matches_whole_values(self):
         m = PlaceholderMap()
         m.placeholder_for("Zork Quux", "PERSON")
-        spans = m.find_known("hi Zork Quux, not Zork Quuxes")
+        spans = m.find_known("hi Zork Quux, not zork Quux or Zork Quu")
         assert [(s.start, s.end, s.entity_type) for s in spans] == [(3, 12, "PERSON")]
 
+    @pytest.mark.parametrize("value, kind, text, want", [
+        ("Zork Quux", "PERSON", "Zork Quuxs Auto, die Zork Quuxes", "<PERSON_1>s Auto, die <PERSON_1>es"),
+        ("Quux", "PERSON", "Quuxs Auto", "<PERSON_1>s Auto"),
+        ("zork@quux.example", "EMAIL_ADDRESS", "to zork@quux.example2 or zork@quux.exampleX2", "to <EMAIL_1>2 or <EMAIL_1>X2"),
+        (SSN, "US_SSN", f"{SSN}x", "<SSN_1>x"),
+        ("zork-17", "GENERIC_API_KEY", "zork-17b", "<API_KEY_1>b"),
+        ("Zork Quux", "PERSON", "HelloZork Quux", "Hello<PERSON_1>"),
+        (SSN, "US_SSN", f"SSN{SSN}, x{SSN}y", "SSN<SSN_1>, x<SSN_1>y"),
+        ("7-zork", "GENERIC_API_KEY", "a7-zork7-zork", "a<API_KEY_1><API_KEY_1>"),
+        # Another word, or another number.
+        ("Quux", "PERSON", "Quuxes, Quuxsa, Quux2, aQuux, aQuuxs", None),
+        ("quux", "PERSON", "quuxs", None),
+        ("Quux", "ORGANIZATION", "Quuxs", None),
+        ("zork-17", "GENERIC_API_KEY", "zork-175", None),
+        ("7-zork", "GENERIC_API_KEY", "17-zork", None),
+        ("z-17", "GENERIC_API_KEY", "z-17b, az-17", None),
+    ])
+    def test_a_known_value_next_to_letters(self, value, kind, text, want):
+        # "<PERSON_1>s Auto" is how a model writes it in German. The next
+        # request had the name in it again, and nothing found it there.
+        m = PlaceholderMap()
+        m.placeholder_for(value, kind)
+        out = redact_payload(text, DEST_LLM, placeholders=m)
+        assert out == (text if want is None else want)
+        assert m.restore_text(out) == text
+
+    @pytest.mark.parametrize("text", ["<PERSON_1>s Auto", "Hello<PERSON_1>"])
+    def test_next_to_letters_a_signed_text_keeps_its_placeholder(self, text):
+        # Detection can find a longer name there. The text would not go back
+        # the way it was signed.
+        m = PlaceholderMap()
+        m.placeholder_for("Zork Quux", "PERSON")
+        assert m.restore_exact(text) == text
+        assert m.restore_exact(f"{text} <PERSON_1>") == f"{text} Zork Quux"
+
+    def test_a_longer_address_is_another_value(self):
+        m = PlaceholderMap()
+        m.placeholder_for("zork@example.com", "EMAIL_ADDRESS")
+        assert redact_payload("mail zork@example.community", DEST_LLM, placeholders=m) == "mail <EMAIL_2>"
+
     def test_find_known_is_the_same_as_one_pattern_of_all_values(self):
-        # Whole words, from the left, the longest value where several start.
+        # From the left, the longest value where several start. Whole words, but
+        # for one with a space or a dash in it (see the test above).
         rng = random.Random(7)
+
+        def pattern(value):
+            if len(value) < 6 or not re.search(r"[- ]", value):
+                return rf"(?<![0-9A-Za-z]){re.escape(value)}(?![0-9A-Za-z])"
+            return ("(?<![0-9])" if value[0] == "7" else "") + re.escape(value) + ("(?![0-9])" if value[-1] == "7" else "")
 
         def word(longest):
             return "".join(rng.choices("ab7- é", k=rng.randint(1, longest)))
@@ -165,9 +211,8 @@ class TestPlaceholderMap:
                 m.placeholder_for(v, "PERSON")
             text = "".join(rng.choice([*values, word(3)]) for _ in range(rng.randint(0, 8)))
             known = sorted((v for v in values if len(v) >= 3), key=len, reverse=True)
-            alt = "|".join(map(re.escape, known)) or "(?!)"
-            want = [x.span() for x in
-                    re.finditer(rf"(?<![0-9A-Za-z])(?:{alt})(?![0-9A-Za-z])", text)]
+            alt = "|".join(map(pattern, known)) or "(?!)"
+            want = [x.span() for x in re.finditer(alt, text)]
             assert [(s.start, s.end) for s in m.find_known(text)] == want, (values, text)
             found += len(want)
         assert found > 1000
@@ -179,7 +224,7 @@ class TestPlaceholderMap:
         t0 = time.perf_counter()
         for i in range(3000):
             m.placeholder_for(f"user{i}@example.com", "EMAIL_ADDRESS")
-            assert len(m.find_known(f"mail user{i}@example.com or user{i}@example.community")) == 1
+            assert len(m.find_known(f"mail user{i}@example.com or user{i}@example.org")) == 1
         assert time.perf_counter() - t0 < 5  # about 0.02 s
 
     def test_clear(self):
@@ -275,6 +320,36 @@ class TestVaultBacked:
         assert b.forget_conversation() > 0
         c = PlaceholderMap(vault=vault, conversation_id="conv-1")
         assert c.restore_text("<PERSON_1>") == "<PERSON_1>"
+
+    def test_a_later_run_knows_the_values_of_the_earlier_ones(self):
+        """Nothing in this text shows what the number is. The key did, in a
+        message of an earlier run: {"ssn": 234121999}."""
+        vault, text = MemoryVault(), "Zorblax has 234121999, ref 5552"
+
+        def known(conversation_id):
+            m = PlaceholderMap(vault=vault, conversation_id=conversation_id)
+            return [text[s.start:s.end] for s in m.find_known(text)]
+
+        a = PlaceholderMap(vault=vault, conversation_id="conv-1")
+        a.reserve("a literal <SSN_1>")  # so the first number has no value
+        assert a.placeholder_for("234121999", "US_SSN") == "<SSN_2>"
+        assert known("conv-1") == ["234121999"]
+        b = PlaceholderMap(vault=vault, conversation_id="conv-1")
+        b.placeholder_for("Zorblax", "PERSON")  # a new kind of value in a later run
+        assert known("conv-1") == ["Zorblax", "234121999"] and known("conv-2") == []
+        assert a.forget_conversation() > 0
+        assert known("conv-1") == [] == a.find_known(text)
+
+    def test_a_vault_that_is_not_there(self):
+        """What it knows can be in the text, so nothing may go out."""
+        class Down(MemoryVault):
+            def get(self, token):
+                raise VaultError("no connection")
+
+        m = PlaceholderMap(vault=Down(), conversation_id="c")
+        for _ in range(2):
+            with pytest.raises(VaultError):
+                m.find_known("Zorblax has 234121999")
 
     def test_vault_needs_conversation_id(self):
         with pytest.raises(ValueError):
@@ -744,3 +819,117 @@ def test_a_span_never_cuts_a_json_escape_in_two():
         out = get_redactor().redact_text(args, [det], DEST_LLM, placeholders=m)
         json.loads(out)
         assert json.loads(m.restore_text(out)) == json.loads(args), (start, end, out)
+
+
+# --- Names that a conversation goes on with, without the values ---------------
+
+BOB, ALICE, CAROL, DAVE = (f"{name}@example.com" for name in ("bob", "alice", "carol", "dave"))
+
+
+def _map(*values):
+    m = PlaceholderMap()
+    for value in values:
+        m.placeholder_for(value, "EMAIL")
+    return m
+
+
+def _held(m):
+    """All that a snapshot of the names holds, as one text."""
+    return repr([v for name in m.names().__dataclass_fields__ for v in [getattr(m.names(), name)]])
+
+
+def test_a_later_map_gives_each_value_the_name_that_it_had():
+    earlier = _map(BOB, ALICE).names()
+    m = PlaceholderMap()
+    assert m.go_on_from([earlier])
+    assert m.placeholder_for(CAROL, "EMAIL") == "<EMAIL_3>"  # not one of the earlier names
+    assert m.placeholder_for(ALICE, "EMAIL") == "<EMAIL_2>"
+    # Nobody has said again who the first one is. No value was kept.
+    assert m.restore("<EMAIL_1> <EMAIL_2> <EMAIL_3>") == f"<EMAIL_1> {ALICE} {CAROL}"
+    assert m.forgot() and BOB not in repr(vars(m))
+    assert not any(v in _held(_map(BOB, ALICE)) for v in (BOB, ALICE))
+
+
+def test_the_names_of_a_moment_do_not_change_later():
+    old = _map(BOB)
+    earlier = old.names()
+    old.placeholder_for(ALICE, "EMAIL")
+    m = PlaceholderMap()
+    assert m.go_on_from([earlier])
+    assert m.placeholder_for(CAROL, "EMAIL") == "<EMAIL_2>"
+    assert m.placeholder_for(ALICE, "EMAIL") == "<EMAIL_3>"
+
+
+def test_a_name_with_two_values_stands_for_none_of_them():
+    """Two conversations that an application puts together."""
+    one, other = _map(BOB, ALICE).names(), _map(CAROL).names()
+    for order in ([one, other], [other, one]):
+        m = PlaceholderMap()
+        assert m.go_on_from(order)
+        assert [m.placeholder_for(v, "EMAIL") for v in (ALICE, BOB, CAROL)] == ["<EMAIL_2>", "<EMAIL_3>", "<EMAIL_4>"]
+        assert m.restore("<EMAIL_1>") == "<EMAIL_1>"
+
+
+def test_a_map_that_uses_a_name_already_cannot_go_on():
+    for used in (_map(CAROL), _map(DAVE, BOB)):  # another value has the name, or the value another name
+        before = dict(used._by_value)
+        assert not used.go_on_from([_map(BOB, ALICE).names()])
+        assert used._by_value == before
+        assert used.placeholder_for("eve@example.com", "EMAIL") == f"<EMAIL_{len(before) + 1}>"
+    same = _map(BOB)
+    assert same.go_on_from([_map(BOB, ALICE).names()])
+    assert same.placeholder_for(CAROL, "EMAIL") == "<EMAIL_3>"
+
+
+def test_numbers_go_on_also_when_no_value_is_known():
+    """The model knows names, but this process knows none of the values."""
+    m = PlaceholderMap()
+    m.start_after(500)
+    m.reserve("<EMAIL_501>")
+    for earlier in ([m.names()], [_map().names(), m.names()], [m.names(), _map().names()]):
+        later = PlaceholderMap()
+        assert later.go_on_from(earlier)
+        assert later.placeholder_for(BOB, "EMAIL") == "<EMAIL_502>"
+
+
+def test_a_name_that_nobody_could_restore_is_not_given_later():
+    old = _map(BOB)
+    old.reserve("The model made up <EMAIL_2>.")
+    m = PlaceholderMap()
+    assert m.go_on_from([old.names()])
+    assert m.placeholder_for(ALICE, "EMAIL") == "<EMAIL_3>"
+    for used in (_map(CAROL, DAVE), _map(BOB, ALICE)):  # it is somebody's name there
+        assert not used.go_on_from([old.names()])
+
+
+@pytest.mark.parametrize("wrote, gave, value", [
+    ("Ask <EMAIL_1>, please.", f"Ask {BOB}, please.", BOB),
+    ("<EMAIL_1>", BOB, BOB),
+    ('{"to": "<PERSON_1>", "n": 1}', '{"to": "Jo \\"J\\" Fox", "n": 1}', 'Jo "J" Fox'),
+    ("<PERSON_1><EMAIL_1>", f'Jo "J" Fox{BOB}', 'Jo "J" Fox'),
+    ("Ask <EMAIL_1>, please.", f"Ask {ALICE}, please.", None),  # the application has changed it
+    ("Ask <EMAIL_1>, please.", "Ask", None),
+    ("Ask <EMAIL_9>, please.", f"Ask {BOB}, please.", None),
+])
+def test_a_value_is_learned_from_what_the_application_got(wrote, gave, value):
+    old = _map(BOB)
+    old.placeholder_for('Jo "J" Fox', "PERSON")
+    m = PlaceholderMap()
+    m.go_on_from([old.names()])
+    m.learn(wrote, gave)
+    names = {BOB: "<EMAIL_1>", 'Jo "J" Fox': "<PERSON_1>"}
+    known = {v: n for v, n in names.items() if m.lookup(n) == v}
+    assert (value in known) if value else not known
+    assert set(known.values()) == m.unmet  # no message has shown it yet
+
+
+def test_the_names_of_a_long_conversation_are_cheap():
+    """Each answer takes a snapshot. It must not copy all names each time."""
+    m, taken = PlaceholderMap(), []
+    start = time.perf_counter()
+    for i in range(3000):
+        m.placeholder_for(f"user{i}@example.com", "EMAIL")
+        taken.append(m.names())
+    assert time.perf_counter() - start < 3
+    assert sum(n.weight for n in taken) < 3000 * 600
+    assert taken[-1].go_on_from(taken[7]) and not taken[7].go_on_from(taken[8])

@@ -20,6 +20,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from taintward.core.doe import Sensitivity
 from taintward.sdk import placeholders as ph
 from taintward.sdk.integrations import Ward
 from taintward.sdk.placeholders import PlaceholderMap, PlaceholderRestoreError
@@ -79,6 +80,103 @@ class TestExactFormsStillWork:
     def test_json_tool_args(self, m):
         out = json.loads(m.restore_text('{"to": "[EMAIL_1]", "body": "Hi Person_1"}'))
         assert out == {"to": EMAIL, "body": f"Hi {NAME}"}
+
+
+    @pytest.mark.parametrize("text, want", [
+        ("Call her (ask PERSON_1).", f"Call her (ask {NAME})."),
+        ("[contact PERSON_1]", f"[contact {NAME}]"),
+        ("f(user PERSON_1, SSN SSN_1)", f"f(user {NAME}, SSN {SSN})"),
+        ("(PERSON_1)", NAME),
+        ("(ask <PERSON_1>)", f"(ask {NAME})"),
+    ])
+    def test_brackets_around_more_than_the_placeholder(self, m, text, want):
+        # "(ask PERSON_1)" was read as one placeholder named ASK_PERSON.
+        assert m.restore_text(text) == want
+        assert m.restore_text(json.dumps({"v": text})) == json.dumps({"v": want}, ensure_ascii=False)
+        for i in range(len(text) + 1):
+            r = ph.StreamRestorer(m)
+            assert r.push(text[:i]) + r.push(text[i:]) + r.flush() == want, i
+
+    def test_brackets_around_an_invented_placeholder_are_reported(self, m):
+        assert m.diagnose("(ask PERSON_7)")["unknown"] == ["PERSON_7"]
+        assert m.diagnose("[Person 7]")["unknown"] == ["[Person 7]"]
+        assert m.diagnose("[Step 1] (in room 12)") == {"repaired": [], "lost": [], "unknown": [], "blocked": []}
+
+    @pytest.mark.parametrize("depth", [900, 5000, 100_000])
+    def test_deeply_nested_json_does_not_raise(self, m, depth):
+        # An answer like this made the caller's request fail with RecursionError.
+        text = "[" * depth + '"<PERSON_1>"' + "]" * depth
+        assert m.restore_text(text) == text.replace("<PERSON_1>", NAME)
+        assert m.restore_text("[" * depth + " <SSN_1>") == "[" * depth + f" {SSN}"
+        m.diagnose(text)
+        ph.check_output(m, {"arguments": text + "\\"})
+
+
+def _stream(m, text, mode):
+    r = ph.StreamRestorer(m, mode)
+    return "".join(map(r.push, text)) + r.flush()
+
+
+class TestJsonAnswers:
+    """A whole answer that is a JSON document: only the placeholders change."""
+
+    def test_the_rest_stays_as_the_model_wrote_it(self, m):
+        # The document was parsed and written again: one line, 1.10 as 1.1,
+        # and the second of two equal keys only.
+        text = ('{\n  "to": "<PERSON_1>",\n  "n": 1.10, "e": 1E5,\n  "a": 1, "a": "caf\\u00e9 \\/ \\u003cPERSON_1\\u003e",'
+                '\n  "id": 12345678901234567890\n}\n')
+        want = text.replace("<PERSON_1>", NAME).replace("\\u003cPERSON_1\\u003e", NAME)
+        assert m.restore_text(text) == want
+        assert _stream(m, text, "json") == want
+
+    @pytest.mark.parametrize("key", ["<PERSON_1>", "\\u003cPERSON_1\\u003e", "[PERSON_1]", "score of <PERSON_1>"])
+    def test_a_key_is_restored(self, m, key):
+        # Personal data in a key is masked on the way out, and was restored
+        # in streamed arguments only.
+        want = {json.loads(f'"{key}"').replace("<PERSON_1>", NAME).replace("[PERSON_1]", NAME): {"x": [NAME]}}
+        text = '{"' + key + '": {"x": ["<PERSON_1>"]}}'
+        assert json.loads(m.restore_text(text)) == want
+        assert json.loads(m.restore_json_fragment(text)) == want
+        assert json.loads(_stream(m, text, "json")) == want
+        assert m.restore(json.loads(text)) == want
+        assert m.restore_inplace(json.loads(text)) == want
+        assert ph.check_output(m, json.loads(text), strict=True)["lost"] == []
+
+    def test_keys_keep_their_order_and_nothing_is_lost(self, m):
+        doc = {"a": 1, "<PERSON_1>": 2, "b": 3}
+        assert list(m.restore(doc)) == list(m.restore_inplace(dict(doc))) == ["a", NAME, "b"]
+        both = {"<PERSON_1>": 1, NAME: 2}
+        assert m.restore(both) == m.restore_inplace(dict(both)) == both
+
+    def test_a_field_name_is_not_reported_as_a_lost_placeholder(self, m):
+        # {"person_1": "<PERSON_1>"} is a good answer, strict mode must take it.
+        doc = {"person_1": "<PERSON_1>", "PERSON_7": "x", "Person 2": "y"}
+        for output in (doc, json.dumps(doc), [json.dumps({"q": json.dumps(doc)})]):
+            assert ph.check_output(m, output, strict=True) == {
+                "repaired": [], "lost": [], "unknown": [], "blocked": []}
+            with pytest.raises(ph.PlaceholderRestoreError):
+                ph.check_output(m, json.loads(json.dumps(output).replace("PERSON_7", "<PERSON_7>")), strict=True)
+        assert m.diagnose('{"person_1": "person_1"}')["lost"] == ["person_1"]
+
+    @pytest.mark.parametrize("value", ['Al "Q" Lee', "C:\\new\\\\x", "two\nlines \t", "\u2028 é 😀"])
+    @pytest.mark.parametrize("levels", [1, 2, 3])
+    def test_json_inside_json_stays_valid(self, value, levels):
+        # {"body": "{\\"name\\": \\"<PERSON_1>\\"}"}: a tool that sends a JSON body.
+        m = ph.PlaceholderMap()
+        p = m.placeholder_for(value, "PERSON", Sensitivity.PII)
+
+        def doc(v, n):
+            return json.dumps({"a": "x", "body": doc(v, n - 1) if n else v, "z": [v]})
+
+        def read(s, n):
+            d = json.loads(s)
+            assert d["z"] == [value] and d["a"] == "x"
+            return read(d["body"], n - 1) if n else d["body"]
+
+        text = doc(p, levels)
+        assert read(m.restore_text(text), levels) == value
+        assert read(m.restore_json_fragment(text), levels) == value
+        assert read(_stream(m, text, "json"), levels) == value
 
 
 class TestBrackets:
@@ -270,7 +368,7 @@ needs_openai = pytest.mark.skipif(not (_has("openai") and _has("httpx")),
                                   reason="openai not installed")
 
 
-def _openai(bodies, content):
+def _openai(bodies, content, **message):
     import httpx
     import openai
 
@@ -279,7 +377,7 @@ def _openai(bodies, content):
         return httpx.Response(200, json={
             "id": "c1", "object": "chat.completion", "created": 1, "model": "m",
             "choices": [{"index": 0, "finish_reason": "stop",
-                         "message": {"role": "assistant", "content": content}}],
+                         "message": {"role": "assistant", "content": content, **message}}],
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
 
     return openai.OpenAI(api_key="t", base_url="http://fake.local/v1",
@@ -288,6 +386,25 @@ def _openai(bodies, content):
 
 @needs_openai
 class TestOpenAIAdapter:
+    @pytest.mark.parametrize("asked", [True, False])
+    def test_json_answers_and_arguments_stay_as_written(self, otel, asked):
+        # In an answer that nobody asked to be JSON, "\\n" does not end a link:
+        # an app may show it as text. A program reads the other two.
+        ward = Ward(tracer=otel[0])
+        doc = '{"text":"See https://ok.example/\\n<PERSON_1>","<PERSON_1>":1.10,"id":12345678901234567890}'
+        client = ward.protect_openai(_openai([], doc, tool_calls=[
+            {"id": "t1", "type": "function", "function": {"name": "f", "arguments": doc}}]))
+        fmt = {"response_format": {"type": "json_object"}} if asked else {}
+        with ward.run("r"):
+            msg = client.chat.completions.create(model="m", messages=[
+                {"role": "user", "content": f"I am {NAME}."}], **fmt).choices[0].message
+        want = doc.replace("<PERSON_1>", NAME)
+        assert msg.tool_calls[0].function.arguments == want
+        if not asked:  # the space ends the link before the next string
+            want = ('{ "text": "See https://ok.example/\\n<PERSON_1>", "' + NAME + '":1.10,'
+                    ' "id":12345678901234567890}')
+        assert msg.content == want
+
     def test_instruction_added_and_rewrite_restored(self, otel):
         tracer, exporter = otel
         ward = Ward(tracer=tracer)
@@ -398,6 +515,25 @@ BENCH = Path(__file__).resolve().parent.parent / "bench" / "placeholders"
 
 
 @needs_openai
+def test_harness_reads_a_packed_answer():
+    """A hosted server answers with gzip. The harness handed the unpacked
+    answer on with the header that says it is packed: every call failed."""
+    import gzip
+
+    import httpx
+    sys.path.insert(0, str(BENCH))
+    try:
+        import harness
+    finally:
+        sys.path.remove(str(BENCH))
+    packed = httpx.MockTransport(lambda request: httpx.Response(
+        200, content=gzip.compress(b'{"ok": 1}'), headers={"content-encoding": "gzip"}))
+    rec = harness.Recorder(packed)
+    with httpx.Client(transport=rec) as client:
+        assert client.get("http://fake.local/").json() == {"ok": 1}
+    assert rec.responses == ['{"ok": 1}']
+
+
 def test_harness_smoke_with_fake_model():
     import httpx
     sys.path.insert(0, str(BENCH))

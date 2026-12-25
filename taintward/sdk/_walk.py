@@ -2,14 +2,25 @@
 
 They answer two questions the same way everywhere: which values are
 containers to walk into, and how to build a container of the same type
-again from new items.
+again from new items. A generator can be read only once, so its items are
+read before anything looks at them (``read_items``).
 """
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence, Set
-from typing import Any, Iterable, TypeGuard
+import itertools
+from collections.abc import (
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    MappingView,
+    Sequence,
+    Set,
+    ValuesView,
+)
+from typing import Any, TypeGuard
 
 # Never walked into: text and binary values are leaves, and a range is a
 # leaf too (walking a large range item by item would be slow for no gain).
@@ -21,13 +32,37 @@ def is_mapping(value: Any) -> bool:
 
 
 def is_collection(value: Any) -> TypeGuard[Iterable[Any]]:
-    """A list, tuple (including namedtuples), set, frozenset or other
-    Sequence / Set that should be walked item by item."""
+    """A list, tuple (including namedtuples), set, frozenset, a view of a
+    dict or other Sequence / Set that should be walked item by item."""
     if isinstance(value, (list, tuple, set, frozenset)):
         return True
     if isinstance(value, _LEAF_SEQUENCES):
         return False
-    return isinstance(value, (Sequence, Set))
+    return isinstance(value, (Sequence, Set, ValuesView))
+
+
+def utf8(text: str) -> str:
+    """``text`` with half an emoji (a lone surrogate, left when a program cut
+    the text in the middle of one) as U+FFFD. It has no UTF-8 form, and the
+    span exporter leaves out an attribute that holds one."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+    return text
+
+
+def texts(value: Any) -> Iterator[str]:
+    """The texts and numbers in plain data, in no special order."""
+    todo = [value]
+    while todo:
+        value = todo.pop()
+        if is_mapping(value):
+            todo += [*value, *value.values()]
+        elif is_collection(value):
+            todo += value
+        elif isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            yield str(value)
 
 
 def is_scalar_leaf(value: Any) -> bool:
@@ -42,7 +77,7 @@ def rebuild_collection(value: Any, items: list) -> Any:
     from a list fall back to a plain list, tuple, set or frozenset.
     """
     t = type(value)
-    if t is list:
+    if t is list or isinstance(value, MappingView):  # a view has an order, also of keys
         return items
     if t is tuple:
         return tuple(items)
@@ -62,6 +97,62 @@ def rebuild_collection(value: Any, items: list) -> Any:
     if isinstance(value, Set):
         return set(items)
     return list(items)
+
+
+class Items(list):
+    """The items of an iterator, see ``read_items``."""
+
+
+# Iterators of Python that never end.
+_ENDLESS = (itertools.count, itertools.cycle, itertools.repeat)
+
+
+def _reads_once(value: Any) -> bool:
+    """A generator, or an iterator of Python itself (``map``, ``zip``,
+    ``iter(...)``). Not a file, a stream or a database cursor: the code that
+    gets one can need more of it than its items."""
+    return isinstance(value, Generator) or (
+        isinstance(value, Iterator) and type(value).__module__ in ("builtins", "itertools")
+        and not isinstance(value, _ENDLESS))
+
+
+def _is_list_like(value: Any) -> bool:
+    """Any other object to read item by item: not a file, and not a model
+    object (pydantic's can be iterated, too)."""
+    return isinstance(value, Iterable) and not isinstance(value, (type, *_LEAF_SEQUENCES, *_ENDLESS)) and not any(
+        hasattr(value, name) for name in ("read", "model_dump", "__fspath__"))
+
+
+def read_items(value: Any, *, every: bool = False) -> Any:
+    """``value`` with the items of each generator in it as a list. They can
+    be read only once, so this comes before anything that looks at them.
+    ``value`` itself when there is none. ``every``: the LLM SDKs make a list of
+    any iterable, so do the same."""
+    t = type(value)
+    if t is str or t is int or value is None:
+        return value
+    if isinstance(value, Mapping):
+        new = {k: item for k, v in value.items() if (item := read_items(v, every=every)) is not v}
+        return rebuild_mapping(value, [(k, new.get(k, v)) for k, v in value.items()]) if new else value
+    if is_collection(value):
+        old = list(value)
+        items = [read_items(v, every=every) for v in old]
+        if every and not isinstance(value, (list, tuple)):
+            return items
+        return rebuild_collection(value, items) if any(a is not b for a, b in zip(items, old)) else value
+    if _reads_once(value) or every and _is_list_like(value):
+        return Items(read_items(v, every=every) for v in value)
+    return value
+
+
+def give_items(value: Any) -> Any:
+    """``value`` with an iterator again for each one that was read."""
+    if isinstance(value, Mapping):
+        return rebuild_mapping(value, [(k, give_items(v)) for k, v in value.items()])
+    if is_collection(value):
+        items = [give_items(v) for v in value]
+        return iter(items) if isinstance(value, Items) else rebuild_collection(value, items)
+    return value
 
 
 def rebuild_mapping(value: Any, pairs: Iterable[tuple[Any, Any]]) -> Any:

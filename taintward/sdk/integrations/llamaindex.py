@@ -8,11 +8,19 @@ returned ``ToolOutput`` is recorded masked on the span.
 
 ``protect_llm(llm)`` returns a protected copy of a LlamaIndex LLM. ``chat``,
 ``achat``, ``complete`` and ``acomplete`` and their ``stream_*`` versions
-send the request redacted for the ``llm`` destination: message text blocks,
-tool call blocks and ``additional_kwargs`` (where OpenAI style tool calls
-live). ``chat_with_tools`` and agents go through these methods too. With
-placeholders on, the answer is restored: the message text, tool call
-arguments and ``additional_kwargs``. A stream hands out restored copies of
+send the request redacted for the ``llm`` destination: the text in all blocks
+of a message (text, thinking, tool calls, citations, titles, text files) and
+``additional_kwargs`` (where OpenAI style tool calls live). Only ids, names,
+file addresses and what the provider signed (``_READER``) are left as they
+are. Text in the settings of the LLM (``additional_kwargs``, ``user``, ..., see
+``_settings.py``) is redacted too, also for an embedding model.
+``chat_with_tools`` and agents go through these methods too. For a
+structured answer (``structured_predict`` and its versions, also behind
+``as_structured_llm``) LlamaIndex makes the messages from a prompt, and some LLM
+classes then send them without any of those methods: there the prompt itself
+hands out redacted messages (``_Prompt``), and the object that comes back is
+restored. With placeholders on, the answer is restored: the text and tool call blocks and
+``additional_kwargs``. A stream hands out restored copies of
 its chunks: each chunk's message (the text so far) is restored, and the
 ``delta`` strings are restored piece by piece, so a placeholder split across
 two deltas is restored whole (text held back for that comes in one extra
@@ -33,23 +41,29 @@ model.
 
 from __future__ import annotations
 
-import contextvars
+import contextlib
 import functools
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from llama_index.core.base.llms.types import (
     ChatMessage,
     ChatResponse,
     CompletionResponse,
     TextBlock,
+    ThinkingBlock,
     ToolCallBlock,
 )
+from llama_index.core.prompts import BasePromptTemplate
 from llama_index.core.tools.types import BaseTool
+from pydantic import PrivateAttr
 
+from taintward.sdk import placeholders as ph
+from taintward.sdk.destinations import DEST_LLM
 from taintward.sdk.integrations import Ward, _resolve
+from taintward.sdk.integrations import _history as hist
 from taintward.sdk.integrations._common import (
+    Requests,
     finish_llm,
-    instruction,
     is_protected,
     isolated_aiter,
     isolated_iter,
@@ -58,16 +72,16 @@ from taintward.sdk.integrations._common import (
     tool_call,
     ward_of,
 )
-from taintward.sdk.integrations._payload import redact_structure
-from taintward.sdk.integrations._stream import Pieces
+from taintward.sdk.integrations._parts import Reader
+from taintward.sdk.integrations._payload import OPAQUE_KEYS, redact_structure, to_plain
+from taintward.sdk.integrations._settings import Settings
+from taintward.sdk.integrations._stream import Pieces, clone
 from taintward.sdk.redact import redact_payload
 
 FRAMEWORK = "llamaindex"
 
-# Set while a protected LLM method runs: LLM classes often call one method
-# from another (CustomLLM.chat calls complete), and the request is already
-# redacted by then.
-_INSIDE: contextvars.ContextVar[bool] = contextvars.ContextVar("taintward_li_llm", default=False)
+# LLM classes often call one method from another (CustomLLM.chat calls complete).
+_REQUESTS = Requests("taintward_llamaindex")
 
 
 # ---------------------------------------------------------------------------
@@ -123,40 +137,113 @@ def wrap_tools(tools: Iterable[BaseTool], mapping: Mapping[str, Any] | None = No
 # messages
 # ---------------------------------------------------------------------------
 
-def _map_message(m: ChatMessage, fn, args_fn=None) -> ChatMessage:
-    """``fn`` on the text and the extra kwargs, ``args_fn`` (default ``fn``)
-    on the arguments of a tool call, which are data only."""
-    blocks = []
-    for b in m.blocks:
-        if isinstance(b, TextBlock):
-            b = b.model_copy(update={"text": fn(b.text)})
-        elif isinstance(b, ToolCallBlock):
-            b = b.model_copy(update={"tool_kwargs": (args_fn or fn)(b.tool_kwargs)})
-        blocks.append(b)
-    return m.model_copy(update={"blocks": blocks,
-                                "additional_kwargs": fn(dict(m.additional_kwargs))})
+# What is not user data in a block: ids and names, files and their addresses,
+# and what the provider signed (``additional_information``).
+_READER = Reader(own=("llama_index.",), mime="document_mimetype", base64=True, keep=frozenset({
+    "block_type", "tool_call_id", "tool_name", "url", "path", "data", "image", "audio", "video",
+    "document_mimetype", "image_mimetype", "video_mimetype", "format", "detail", "fps",
+    "num_tokens", "additional_information", "additional_location_info", "cache_control",
+}))
 
 
-def _dump(messages: list[ChatMessage]) -> list[dict]:
-    return [m.model_dump(mode="json", exclude={"additional_kwargs": {"raw"}}) for m in messages]
+_ANSWER_ROLES = hist.ANSWER_ROLES | {"chatbot"}
 
 
-def _messages_redactor(pmap):
-    def redact(messages, destination):
-        # Tool call arguments have no protocol fields: every key is data.
-        return [_map_message(m, lambda v: redact_structure(v, destination, pmap),
-                             lambda v: redact_payload(v, destination, placeholders=pmap))
-                for m in messages]
-    return redact
+def _role(m: ChatMessage) -> str:
+    return str(getattr(m.role, "value", m.role))
+
+
+def _block_data(b: Any) -> dict:
+    """A block of an answer as plain data (see ``_history``)."""
+    if isinstance(b, ThinkingBlock):
+        return {"type": "thinking", "thinking": b.content, "id": b.additional_information.get("id"),
+                "signature": b.additional_information.get("signature")}
+    if isinstance(b, TextBlock):
+        return {"type": "text", "text": b.text}
+    if isinstance(b, ToolCallBlock):
+        return {"type": "call", ("arguments" if isinstance(b.tool_kwargs, str) else "args"): b.tool_kwargs}
+    return {"type": b.block_type, "content": _READER.values(b)}
+
+
+def _put(b: Any, fields: Mapping[str, Any]) -> Any:
+    """The block with these fields of ``_block_data``."""
+    for name, field in (("thinking", "content"), ("text", "text"),
+                        ("arguments", "tool_kwargs"), ("args", "tool_kwargs")):
+        if name in fields:
+            return b.model_copy(update={field: fields[name]})
+    values = iter(fields.get("content", ()))
+    return _READER.map(b, lambda _name, value: next(values, value))
+
+
+def _plain(value: Any) -> Any:
+    value = to_plain(value)
+    if isinstance(value, Mapping):
+        return {k: _plain(v) for k, v in value.items() if k not in OPAQUE_KEYS}
+    return [_plain(v) for v in value] if isinstance(value, (list, tuple)) else value
+
+
+def _extra(m: ChatMessage) -> Any:
+    return _plain({k: v for k, v in m.additional_kwargs.items() if k != "raw"})
+
+
+def _dump(m: Any) -> Any:
+    """The data of a message, for the span and the checks. The dump of the
+    framework fails on bytes that are no text (a signature of Gemini)."""
+    if not isinstance(m, ChatMessage):  # a prompt
+        return m
+    return {"role": _role(m), "content": [v for b in m.blocks for v in _READER.values(b)],
+            "additional_kwargs": _extra(m)}
+
+
+def _turn(m: Any, destination: str) -> hist.Turn:
+    if not isinstance(m, ChatMessage):
+        return hist.message_turn(m, destination)
+
+    def redact(placeholders: Any, own: hist.Own) -> ChatMessage:
+        def read(name: str, value: Any) -> Any:
+            # Tool call arguments have no protocol fields: every key is data.
+            if name == "tool_kwargs":
+                return redact_payload(value, destination, placeholders=placeholders)
+            return redact_structure(value, destination, placeholders)
+
+        return m.model_copy(update={
+            "blocks": [_put(b, own[i]) if i in own else _READER.map(b, read) for i, b in enumerate(m.blocks)],
+            "additional_kwargs": redact_structure(dict(m.additional_kwargs), destination, placeholders)})
+
+    if _role(m) not in _ANSWER_ROLES:
+        return hist.Turn(_dump(m), redact, view=_dump, results=_role(m) in ("tool", "function"))
+    return hist.Turn(_extra(m), redact, [_block_data(b) for b in m.blocks], answer=True, view=_dump)
+
+
+def _restore_message(m: ChatMessage, pmap, *, whole: bool = True) -> ChatMessage:
+    """A restored copy. ``whole=False``: a message that is still streamed."""
+    def read(name: str, value: Any) -> Any:
+        if not isinstance(value, str):
+            return pmap.restore(value)
+        if name == "tool_kwargs":
+            return pmap.restore_json(value) if whole else pmap.restore_json_fragment(value)
+        return pmap.restore_text(value, spaced=whole)
+
+    return m.model_copy(update={
+        "blocks": [b.model_copy(update={"content": pmap.restore_exact(b.content)})
+                   if isinstance(b, ThinkingBlock) and b.content else _READER.map(b, read) for b in m.blocks],
+        "additional_kwargs": _restore_extra(m.additional_kwargs, pmap)})
+
+
+def _restore_extra(kwargs: Mapping[str, Any], pmap) -> dict:
+    # In a copy: a stream goes on to collect tool calls in these objects.
+    return pmap.restore_inplace({k: v if k == "raw" else clone(v) for k, v in kwargs.items()})
 
 
 def _restore_response(resp: Any, pmap) -> Any:
     if isinstance(resp, ChatResponse):
-        resp.message = _map_message(resp.message, pmap.restore_inplace)
-        resp.additional_kwargs = pmap.restore_inplace(resp.additional_kwargs)
+        resp.message = _restore_message(resp.message, pmap)
+        resp.additional_kwargs = _restore_extra(resp.additional_kwargs, pmap)
     elif isinstance(resp, CompletionResponse):
         resp.text = pmap.restore_text(resp.text)
-        resp.additional_kwargs = pmap.restore_inplace(resp.additional_kwargs)
+        resp.additional_kwargs = _restore_extra(resp.additional_kwargs, pmap)
+    else:  # an object, see _Prediction
+        resp = pmap.restore_inplace(clone(resp))
     return resp
 
 
@@ -171,33 +258,57 @@ class _Chunks:
         self.last: Any = None
 
     def chunk(self, resp: Any) -> Any:
-        if self.pmap is None or not isinstance(resp, (ChatResponse, CompletionResponse)):
+        if self.pmap is None:
+            self.last = resp
             return resp
+        if not isinstance(resp, (ChatResponse, CompletionResponse)):
+            self.last = _restore_response(resp, self.pmap)
+            return self.last
         new = resp.model_copy()
         if isinstance(resp, ChatResponse):
-            new.message = _map_message(resp.message, self.pmap.restore_inplace)
+            new.message = _restore_message(resp.message, self.pmap, whole=False)
+            self._thinking("message", resp.message.additional_kwargs, new.message.additional_kwargs)
         else:
             new.text = self.pmap.restore_text(resp.text, spaced=False)
-        new.additional_kwargs = self.pmap.restore_inplace(dict(resp.additional_kwargs))
+        new.additional_kwargs = _restore_extra(resp.additional_kwargs, self.pmap)
+        self._thinking("response", resp.additional_kwargs, new.additional_kwargs)
         if isinstance(resp.delta, str):
             new.delta = self.p.push("delta", resp.delta)
         self.last = new
         return new
 
+    def _thinking(self, place: str, was: Mapping[str, Any], new: dict) -> None:
+        """``thinking_delta`` comes in pieces, too."""
+        piece = was.get("thinking_delta")
+        if isinstance(piece, str):
+            new["thinking_delta"] = self.p.push(place, piece, "exact") if piece else self.p.flush(place)
+
     def end(self) -> Any:
         """One extra chunk with the held end of the deltas, or None."""
-        rest = self.p.flush("delta")
-        if not rest or self.last is None:
+        held = {key: self.p.flush(key) for key in ("delta", "message", "response")}
+        if not any(held.values()):
             return None
+
+        def rest(kwargs: Mapping[str, Any], place: str) -> dict:
+            return {k: held[place] if k == "thinking_delta" else v for k, v in kwargs.items()}
+
         extra = self.last.model_copy()
-        extra.delta = rest
+        extra.delta = held["delta"]
+        extra.additional_kwargs = rest(extra.additional_kwargs, "response")
+        if isinstance(extra, ChatResponse):
+            extra.message = extra.message.model_copy(update={
+                "additional_kwargs": rest(extra.message.additional_kwargs, "message")})
         return extra
 
 
 def _view(resp: Any) -> Any:
     if isinstance(resp, ChatResponse):
-        return _dump([resp.message])
-    return getattr(resp, "text", str(resp))
+        return [_dump(resp.message)]
+    return resp.text if isinstance(resp, CompletionResponse) else to_plain(resp)
+
+
+def _answer(resp: Any) -> list[dict]:
+    return [_block_data(b) for b in resp.message.blocks] if isinstance(resp, ChatResponse) else []
 
 
 def _model(llm) -> str:
@@ -205,158 +316,249 @@ def _model(llm) -> str:
     return str(getattr(meta, "model_name", "") or getattr(llm, "model", ""))
 
 
-class _Request:
-    """Redacts one request and restores what comes back."""
+def _history(settings: Settings, messages: Iterable[Any] = ()) -> hist.History:
+    llm = settings.llm
+    return hist.history_for(ward_of(llm), _model(llm), to=FRAMEWORK, settings=settings.fields(), parts=[
+        _block_data(b) for m in messages if isinstance(m, ChatMessage) for b in m.blocks])
 
-    def __init__(self, llm, field: str, value: Any):
-        self.ward = ward_of(llm)
-        self.pmap = self.ward.llm_placeholder_map()
-        self.field = field
-        msgs = field == "messages"
+
+class _Request:
+    """Redacts one request and restores what comes back. ``value``: its
+    messages, or a prompt. ``rest``: the other arguments without a name."""
+
+    def __init__(self, settings: Settings, field: str, value: Any, rest: tuple = (),
+                 history: hist.History | None = None):
+        self.settings, self.value, self.rest = settings, value, rest
+        self.ward = ward_of(settings.llm)
+        messages = [value] if field == "prompt" else value
+        self.history = history or _history(settings, messages)
+        self.pmap = self.history.pmap
+        self._request = hist.Request({**settings.texts, "messages": [_turn(m, DEST_LLM) for m in messages]},
+                                     self.history)
         self.call = llm_call(
-            self.ward, _model(llm), FRAMEWORK, "llamaindex", {field: value}, self.pmap,
-            redact=_messages_redactor(self.pmap) if msgs else None,
-            view=(lambda kw: {"messages": _dump(kw["messages"])}) if msgs else None)
+            self.ward, _model(settings.llm), FRAMEWORK, "llamaindex",
+            {**settings.texts, "messages": [_dump(m) for m in messages]}, self.pmap,
+            redact=self._request.redact, view=self._shown)
+
+    def _shown(self, sent: dict) -> dict:
+        shown = self._request.view(sent)
+        return {**shown, "messages": [_dump(m) for m in shown["messages"]]}
 
     def __enter__(self):
         self.call.__enter__()
-        value = self.call.kwargs[self.field]
-        line = instruction(self.pmap, self.ward,
-                           _dump(value) if self.field == "messages" else value)
-        if line:
+        self.settings.apply(self.call.kwargs)
+        if self._request.talk is not None:
+            messages = self._request.talk["messages"]
+            self.value = messages[0] if isinstance(self.value, str) else messages
+        found = self.history.line(self.ward)
+        if found:
             self.call.span.set_attribute("taintward.placeholders.instruction", True)
-            if self.field == "messages":
-                value = [ChatMessage(role="system", content=line), *value]
+            line, place = found
+            if isinstance(self.value, str):
+                self.value = f"{line}\n\n{self.value}"
+            elif place is None:
+                self.value.insert(0, ChatMessage(role="system", content=line))
             else:
-                value = f"{line}\n\n{value}"
-        self.value = value
+                self.value.insert(place + 1, ChatMessage(role="user", content=ph.note_for(line)))
         return self
 
     def __exit__(self, *exc):
         return self.call.__exit__(*exc)
 
+    @property
+    def llm(self) -> Any:
+        return self.settings.llm
+
+    @property
+    def args(self) -> tuple:
+        return (self.value, *self.rest)
+
+    @property
+    def kwargs(self) -> dict:
+        return self.settings.kwargs
+
+    def _remember(self, wrote: list[dict], gave: Any) -> None:
+        self.history.remember(wrote, _answer(gave))
+        self.history.answered(hist.response_id(getattr(gave, "raw", None)), wrote)
+
     def done(self, resp: Any) -> Any:
+        wrote = _answer(resp)  # restoring changes the answer in place
         if finish_llm(self.call, self.ward, self.pmap, _view(resp)):
             resp = _restore_response(resp, self.pmap)
+        self._remember(wrote, resp)
         return resp
 
-    def finish_stream(self, last: Any) -> None:
-        """Record the streamed answer (placeholder version) and check it."""
+    def finish_stream(self, last: Any, gave: Any) -> None:
+        """Record the streamed answer (placeholder version) and check it.
+        ``last``: the last chunk of the stream, ``gave``: what became of it."""
         if last is not None:
+            self._remember(_answer(last), gave)
             finish_llm(self.call, self.ward, self.pmap, _view(last), spaced=False)
 
 
-def _take(field: str, args: tuple, kwargs: dict) -> tuple[Any, tuple, dict]:
+class _Prompt(BasePromptTemplate):
+    """The application's prompt for a structured answer. LlamaIndex fills it in
+    on the way to the provider. ``redact`` changes what it gets then."""
+
+    _prompt: Any = PrivateAttr()
+    _args: dict = PrivateAttr()
+    _redact: Callable[[str, Any], Any] = PrivateAttr()
+
+    def __init__(self, prompt: Any, args: dict, redact: Callable[[str, Any], Any]):
+        super().__init__(metadata=prompt.metadata, template_vars=prompt.template_vars, kwargs=prompt.kwargs,
+                         output_parser=None)
+        self._prompt, self._args, self._redact = prompt, args, redact
+
+    def format(self, llm: Any = None, **kwargs: Any) -> str:
+        text = self._prompt.format(llm=llm, **{**self._args, **kwargs})
+        return self._redact("prompt", self.output_parser.format(text) if self.output_parser else text)
+
+    def format_messages(self, llm: Any = None, **kwargs: Any) -> list[ChatMessage]:
+        messages = self._prompt.format_messages(llm=llm, **{**self._args, **kwargs})
+        return self._redact("messages", self.output_parser.format_messages(messages) if self.output_parser
+                            else messages)
+
+    def partial_format(self, **kwargs: Any) -> _Prompt:
+        return _Prompt(self._prompt, {**self._args, **kwargs}, self._redact)
+
+    def get_template(self, llm: Any = None) -> str:
+        return self._prompt.get_template(llm)
+
+
+class _Prediction:
+    """A structured answer: a request that starts when LlamaIndex makes the
+    messages from the prompt."""
+
+    def __init__(self, llm, output_cls: Any, prompt: Any, llm_kwargs: Any = None, **prompt_args: Any):
+        self._settings = Settings(llm, llm_kwargs or {})
+        self._history: hist.History | None = _history(self._settings)
+        self._open = contextlib.ExitStack()
+        self._request: _Request | None = None
+        self.args = (output_cls, _Prompt(prompt, prompt_args, self._redact))
+        self.kwargs = {"llm_kwargs": self._settings.kwargs}
+
+    def _redact(self, field: str, value: Any) -> Any:
+        request = _Request(self._settings, field, value, history=self._history)
+        self._history = None  # of this request
+        self._request = self._open.enter_context(request)
+        return request.value
+
+    def __enter__(self):
+        self._settings.prepare(self._history.pmap)
+        return self
+
+    @property
+    def llm(self) -> Any:
+        return self._settings.llm
+
+    def __exit__(self, *exc):
+        return self._open.__exit__(*exc)
+
+    @property
+    def pmap(self) -> Any:
+        started = self._request or self._history
+        return started.pmap if started is not None else None
+
+    def done(self, answer: Any) -> Any:
+        return self._request.done(answer) if self._request is not None else answer
+
+    def finish_stream(self, last: Any, gave: Any) -> None:
+        if self._request is not None:
+            self._request.finish_stream(last, gave)
+
+
+def _request(field: str) -> Callable[..., _Request | None]:
     """The messages or the prompt of a call, given by position or by name.
     LlamaIndex's own helpers (``chat_with_tools`` and the agents on top of
     it) call ``llm.astream_chat(messages=...)``, by name."""
-    if args:
-        return args[0], args[1:], kwargs
-    if field in kwargs:
-        rest = dict(kwargs)
-        return rest.pop(field), (), rest
-    raise TypeError(f"missing required argument: {field!r}")
+    def make(llm: Any, *args: Any, **kwargs: Any) -> _Request | None:
+        if not args and field not in kwargs:
+            raise TypeError(f"missing required argument: {field!r}")
+        value, *rest = args or [kwargs.pop(field)]
+        if _REQUESTS.has(llm, value if field == "prompt" else [_dump(m) for m in value]):
+            return None
+        return _Request(Settings(llm, kwargs), field, value, tuple(rest))
+    return make
+
+
+def _prediction(llm: Any, output_cls: Any, prompt: Any, *args: Any, **kwargs: Any) -> _Prediction | None:
+    return None if isinstance(prompt, _Prompt) else _Prediction(llm, output_cls, prompt, *args, **kwargs)
 
 
 def _llm_class(base: type) -> type:
-    def plain(name: str, field: str):
-        original = getattr(base, name)
-
+    """``scope``: makes the gate for one call from its arguments. None: the
+    call is a part of a request that has one."""
+    def plain(original: Callable, scope: Callable) -> Callable:
         @functools.wraps(original)
         def method(self, *args, **kwargs):
-            value, args, kwargs = _take(field, args, kwargs)
-            if _INSIDE.get():
-                return original(self, value, *args, **kwargs)
-            tok = _INSIDE.set(True)
-            try:
-                with _Request(self, field, value) as req:
-                    return req.done(original(self, req.value, *args, **kwargs))
-            finally:
-                _INSIDE.reset(tok)
+            request = scope(self, *args, **kwargs)
+            if request is None:
+                return original(self, *args, **kwargs)
+            with request as req, _REQUESTS.add(req):
+                return req.done(original(req.llm, *req.args, **req.kwargs))
         return method
 
-    def aplain(name: str, field: str):
-        original = getattr(base, name)
-
+    def aplain(original: Callable, scope: Callable) -> Callable:
         @functools.wraps(original)
         async def method(self, *args, **kwargs):
-            value, args, kwargs = _take(field, args, kwargs)
-            if _INSIDE.get():
-                return await original(self, value, *args, **kwargs)
-            tok = _INSIDE.set(True)
-            try:
-                with _Request(self, field, value) as req:
-                    return req.done(await original(self, req.value, *args, **kwargs))
-            finally:
-                _INSIDE.reset(tok)
+            request = scope(self, *args, **kwargs)
+            if request is None:
+                return await original(self, *args, **kwargs)
+            with request as req, _REQUESTS.add(req):
+                return req.done(await original(req.llm, *req.args, **req.kwargs))
         return method
 
-    def stream(name: str, field: str):
-        original = getattr(base, name)
-
+    # A stream runs in a context of its own, so what is set there stays there.
+    def stream(original: Callable, scope: Callable) -> Callable:
         @functools.wraps(original)
         def method(self, *args, **kwargs):
-            value, args, kwargs = _take(field, args, kwargs)
-            if _INSIDE.get():
-                return original(self, value, *args, **kwargs)
-            req = _Request(self, field, value)
+            request = scope(self, *args, **kwargs)
+            if request is None:
+                return original(self, *args, **kwargs)
 
             def gen():
-                with req:
-                    last, chunks = None, _Chunks(req.pmap)
-                    tok = _INSIDE.set(True)
-                    try:
-                        inner = original(self, req.value, *args, **kwargs)
-                    finally:
-                        _INSIDE.reset(tok)
-                    for r in inner:
-                        last = r
-                        yield chunks.chunk(r)
-                    extra = chunks.end()
-                    if extra is not None:
-                        yield extra
-                    req.finish_stream(last)
+                with request as req, _REQUESTS.add(req):
+                    last = chunks = None
+                    for last in original(req.llm, *req.args, **req.kwargs):
+                        chunks = chunks or _Chunks(req.pmap)
+                        yield chunks.chunk(last)
+                    if chunks is not None:
+                        extra = chunks.end()
+                        if extra is not None:
+                            yield extra
+                        req.finish_stream(last, chunks.last)
             return isolated_iter(gen())
         return method
 
-    def astream(name: str, field: str):
-        original = getattr(base, name)
-
+    def astream(original: Callable, scope: Callable) -> Callable:
         @functools.wraps(original)
         async def method(self, *args, **kwargs):
-            value, args, kwargs = _take(field, args, kwargs)
-            if _INSIDE.get():
-                return await original(self, value, *args, **kwargs)
-            req = _Request(self, field, value)
+            request = scope(self, *args, **kwargs)
+            if request is None:
+                return await original(self, *args, **kwargs)
 
             async def gen():
-                with req:
-                    last, chunks = None, _Chunks(req.pmap)
-                    tok = _INSIDE.set(True)
-                    try:
-                        inner = await original(self, req.value, *args, **kwargs)
-                    finally:
-                        _INSIDE.reset(tok)
-                    async for r in inner:
-                        last = r
-                        yield chunks.chunk(r)
-                    extra = chunks.end()
-                    if extra is not None:
-                        yield extra
-                    req.finish_stream(last)
+                with request as req, _REQUESTS.add(req):
+                    last = chunks = None
+                    async for last in await original(req.llm, *req.args, **req.kwargs):
+                        chunks = chunks or _Chunks(req.pmap)
+                        yield chunks.chunk(last)
+                    if chunks is not None:
+                        extra = chunks.end()
+                        if extra is not None:
+                            yield extra
+                        req.finish_stream(last, chunks.last)
             return isolated_aiter(gen())
         return method
 
-    ns = {
-        "chat": plain("chat", "messages"),
-        "complete": plain("complete", "prompt"),
-        "achat": aplain("achat", "messages"),
-        "acomplete": aplain("acomplete", "prompt"),
-        "stream_chat": stream("stream_chat", "messages"),
-        "stream_complete": stream("stream_complete", "prompt"),
-        "astream_chat": astream("astream_chat", "messages"),
-        "astream_complete": astream("astream_complete", "prompt"),
-    }
+    ns = {}
+    for name, scope in (("chat", _request("messages")), ("complete", _request("prompt")),
+                        ("structured_predict", _prediction),
+                        ("structured_predict_without_function_calling", _prediction)):  # Gemini
+        for full, wrap in ((name, plain), ("a" + name, aplain), ("stream_" + name, stream),
+                           ("astream_" + name, astream)):
+            if hasattr(base, full):
+                ns[full] = wrap(getattr(base, full), scope)
     return type("Protected", (base,), ns)
 
 
@@ -372,40 +574,11 @@ def protect_llm(llm: Any, *, ward: Ward | None = None) -> Any:
 
 
 def _embedding_class(base: type) -> type:
-    from taintward.sdk.integrations._embed import embed_async, embed_sync
-
-    def name(self) -> str:
-        return str(getattr(self, "model_name", "") or type(self).__name__)
-
-    class Protected(base):  # type: ignore[misc, valid-type]
-        def get_query_embedding(self, query, *a, **kw):
-            return embed_sync(ward_of(self), FRAMEWORK, FRAMEWORK, name(self), query,
-                              lambda t: super(Protected, self).get_query_embedding(t, *a, **kw))
-
-        async def aget_query_embedding(self, query, *a, **kw):
-            return await embed_async(
-                ward_of(self), FRAMEWORK, FRAMEWORK, name(self), query,
-                lambda t: super(Protected, self).aget_query_embedding(t, *a, **kw))
-
-        def get_text_embedding(self, text, *a, **kw):
-            return embed_sync(ward_of(self), FRAMEWORK, FRAMEWORK, name(self), text,
-                              lambda t: super(Protected, self).get_text_embedding(t, *a, **kw))
-
-        async def aget_text_embedding(self, text, *a, **kw):
-            return await embed_async(
-                ward_of(self), FRAMEWORK, FRAMEWORK, name(self), text,
-                lambda t: super(Protected, self).aget_text_embedding(t, *a, **kw))
-
-        def get_text_embedding_batch(self, texts, *a, **kw):
-            return embed_sync(
-                ward_of(self), FRAMEWORK, FRAMEWORK, name(self), list(texts),
-                lambda t: super(Protected, self).get_text_embedding_batch(t, *a, **kw))
-
-        async def aget_text_embedding_batch(self, texts, *a, **kw):
-            return await embed_async(
-                ward_of(self), FRAMEWORK, FRAMEWORK, name(self), list(texts),
-                lambda t: super(Protected, self).aget_text_embedding_batch(t, *a, **kw))
-    return Protected
+    from taintward.sdk.integrations._embed import protected_class
+    return protected_class(base, FRAMEWORK, lambda model: str(
+        getattr(model, "model_name", "") or type(model).__name__), (
+        "get_query_embedding", "aget_query_embedding", "get_text_embedding", "aget_text_embedding",
+        "get_text_embedding_batch", "aget_text_embedding_batch"))
 
 
 def protect_embedding(embed_model: Any, *, ward: Ward | None = None) -> Any:

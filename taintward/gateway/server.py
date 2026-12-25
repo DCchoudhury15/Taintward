@@ -134,14 +134,14 @@ def tool_fingerprint(tool: types.Tool) -> str:
     data = tool.model_dump(mode="json", by_alias=True, exclude_none=True)
     shown = {k: data.get(k) for k in ("description", "title", "inputSchema", "outputSchema")}
     raw = json.dumps(shown, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _jsonable(obj: Any) -> str:
     try:
-        return json.dumps(obj, default=str, ensure_ascii=False)
+        return _walk.utf8(json.dumps(obj, default=str, ensure_ascii=False))
     except Exception:
-        return repr(obj)
+        return _walk.utf8(repr(obj))
 
 
 def _classes_str(label: tnt.TaintLabel) -> str:

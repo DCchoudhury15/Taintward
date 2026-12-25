@@ -11,6 +11,8 @@ import json
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from taintward.sdk import instrumentation as instr
 from taintward.sdk.integrations import Ward
@@ -31,6 +33,12 @@ COMPLETION = {"id": "t", "object": "text_completion", "created": 1, "model": "m"
 MODERATION = {"id": "mod", "model": "m", "results": [{"flagged": False, "categories": {},
                                                       "category_scores": {}}]}
 COUNT = {"object": "response.input_tokens", "input_tokens": 9}
+COMPACTED = {"id": "resp_c", "object": "response.compaction", "created_at": 1, "output": [
+    {"id": "u", "type": "message", "role": "user", "status": "completed",
+     "content": [{"type": "input_text", "text": "my ssn is <SSN_1>"}]},
+    {"id": "s", "type": "compaction", "encrypted_content": "gAAAA-1"}],
+    "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2,
+              "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 0}}}
 
 
 @pytest.fixture(autouse=True)
@@ -75,6 +83,8 @@ def _client(sent: list, ward, stream_body: bytes = b"", is_async: bool = False):
             return httpx.Response(200, json=MODERATION)
         if path.endswith("/input_tokens"):
             return httpx.Response(200, json=COUNT)
+        if path.endswith("/compact"):
+            return httpx.Response(200, json=COMPACTED)
         return httpx.Response(200, json=CHAT)
 
     if is_async:
@@ -122,7 +132,7 @@ def test_older_completions_stream_without_a_finish_chunk_hands_out_the_held_end(
     assert "".join(texts) == " got <SS" and len(texts) == 2
 
 
-def test_moderations_decisions_compact_and_token_counts_are_redacted(ward):
+def test_moderations_decisions_and_token_counts_are_redacted(ward):
     sent: list = []
     client = _client(sent, ward)
     res = client.moderations.create(input=ASK)
@@ -130,8 +140,6 @@ def test_moderations_decisions_compact_and_token_counts_are_redacted(ward):
     assert res.results[0].flagged is False  # the answer comes back as it is
     for call in (lambda: client.responses.input_tokens.count(model="m", input=ASK),
                  lambda: client.beta.responses.input_tokens.count(model="m", input=ASK),
-                 lambda: client.responses.compact(model="m", input=ASK),
-                 lambda: client.beta.responses.compact(model="m", input=ASK),
                  lambda: client.decisions.create(model="m", input=ASK, questions=[])):
         before = len(sent)
         try:
@@ -143,6 +151,49 @@ def test_moderations_decisions_compact_and_token_counts_are_redacted(ward):
         assert SSN not in body and "<SSN_1>" in body
         # No placeholder line: the answer holds none of the text.
         assert "placeholder" not in body.lower()
+
+
+def test_the_span_says_what_a_call_is_for():
+    provider, exporter = TracerProvider(), InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    client = _client([], Ward({}, tracer=provider.get_tracer("taintward")))
+    client.moderations.create(input=ASK)
+    client.responses.input_tokens.count(model="m", input=ASK)
+    client.chat.completions.create(model="m", messages=[{"role": "user", "content": ASK}])
+    assert [(s.name, s.attributes["gen_ai.operation.name"]) for s in exporter.get_finished_spans()] == [
+        ("moderation", "moderation"), ("count_tokens m", "count_tokens"), ("chat m", "chat")]
+
+
+@pytest.mark.parametrize("beta", [False, True])
+@pytest.mark.parametrize("is_async", [False, True])
+def test_a_compaction_is_redacted_and_restored(ward, is_async, beta):
+    """The answer has all messages of the user in it, and a summary that the
+    model wrote: it is told to keep the placeholders there."""
+    sent: list = []
+    client = _client(sent, ward, is_async=is_async)
+    call = (client.beta if beta else client).responses.compact(model="m", input=ASK, instructions="Be short")
+    if is_async:
+        async def wait():
+            return await call
+        call = asyncio.run(wait())
+    body = json.loads(sent[-1][1])
+    assert body["input"] == "my ssn is <SSN_1>"
+    assert body["instructions"].startswith("Be short\n\n") and "placeholders: <SSN_1>." in body["instructions"]
+    message, summary = call.output
+    assert message.content[0].text == ASK
+    assert summary.encrypted_content == "gAAAA-1"
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_new_metadata_of_a_stored_answer_is_masked(ward, is_async):
+    sent: list = []
+    call = _client(sent, ward, is_async=is_async).chat.completions.update("c1", metadata={"customer": ASK, "plan": "pro"})
+    if is_async:
+        async def wait():
+            return await call
+        asyncio.run(wait())
+    assert sent[-1][0].endswith("/chat/completions/c1")
+    assert json.loads(sent[-1][1]) == {"metadata": {"customer": "my ssn is [PII]", "plan": "pro"}}
 
 
 def test_the_questions_of_decisions_are_redacted_too(ward):

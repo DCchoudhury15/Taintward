@@ -18,7 +18,8 @@ import re
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
-from taintward.sdk.recognizers_extra import _luhn_ok, _phone_ok, _valid_ssn
+from taintward.sdk import _email
+from taintward.sdk.recognizers_extra import CARD_GROUPS, _luhn_ok, _phone_ok, _valid_ssn
 
 
 @dataclass(frozen=True)
@@ -30,30 +31,36 @@ class _Result:
 
 
 class RegexRecognizer:
-    """One entity type found with one or more regexes and an optional check."""
+    """One entity type found with one or more regexes and an optional check,
+    or with a function."""
 
-    def __init__(self, entity: str, patterns: Iterable[tuple[str, float]], *,
-                 context: Iterable[str] = (), check: Callable[[str], bool] | None = None):
+    def __init__(self, entity: str, patterns: Iterable[tuple[str, float]] = (), *,
+                 context: Iterable[str] = (), check: Callable[[str], bool] | None = None,
+                 find: Callable[[str], list[tuple[str, int, int, float]]] | None = None):
         self.name = f"fallback_{entity.lower()}"
         self.supported_entities = [entity]
         self.context = list(context)
         self.is_loaded = True
         self._patterns = [(re.compile(rx), score) for rx, score in patterns]
         self._check = check
+        self._find = find
 
     def load(self) -> None:
         return None
 
     def analyze(self, text: str, entities=None, nlp_artifacts=None) -> list[_Result]:
+        if self._find is not None:
+            return [_Result(*hit) for hit in self._find(text)]
         out = []
         ent = self.supported_entities[0]
         for rx, score in self._patterns:
+            group = "value" if "value" in rx.groupindex else 0
             for m in rx.finditer(text):
                 if m.start() == m.end():
                     continue
                 if self._check is not None and not self._check(m.group(0)):
                     continue
-                out.append(_Result(ent, m.start(), m.end(), score))
+                out.append(_Result(ent, m.start(group), m.end(group), score))
         return out
 
 
@@ -94,10 +101,8 @@ def build_fallback_recognizers(secret_patterns: Iterable[tuple[str, str, str, fl
     recs = [
         RegexRecognizer("US_SSN", [(r"(?<![\w-])\d{3}[- .]\d{2}[- .]\d{4}(?![\w-])", 0.85)],
                         context=["ssn", "social", "security"], check=_ssn_ok),
-        RegexRecognizer("EMAIL_ADDRESS",
-                        [(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b",
-                          1.0)]),
-        RegexRecognizer("CREDIT_CARD", [(r"(?<![\w-])\d(?:[ -]?\d){12,18}(?![\w-])", 1.0)],
+        RegexRecognizer("EMAIL_ADDRESS", find=_email.find),
+        RegexRecognizer("CREDIT_CARD", [(r"(?<![\w-])\d(?:[ -]?\d){12,18}(?![\w-])", 1.0), (CARD_GROUPS, 1.0)],
                         check=_card_ok),
         RegexRecognizer("PHONE_NUMBER", [
             (r"(?<![\w+])(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]\d{4}(?!\w)", 0.6),

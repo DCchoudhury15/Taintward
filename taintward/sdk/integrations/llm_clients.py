@@ -9,8 +9,15 @@ destination before it is sent, and a ``chat <model>`` span is recorded with
 
 Patched methods (sync and async clients):
 
-* OpenAI: ``client.chat.completions.create`` / ``.parse`` and
-  ``client.responses.create`` / ``.parse``
+* OpenAI: ``client.chat.completions.create`` / ``.parse``,
+  ``client.responses.create`` / ``.parse`` / ``.compact`` and the older
+  ``client.completions.create``
+* what OpenAI keeps of a conversation: ``client.conversations.create`` /
+  ``.update`` / ``.retrieve``, its ``items`` (``create``, ``retrieve``,
+  ``list``), and ``client.responses.retrieve`` / ``.cancel`` and
+  ``input_items.list``: what is sent is redacted, what comes back is restored
+* OpenAI calls that only judge or count a text: ``client.moderations.create``,
+  ``client.decisions.create``, ``client.responses.input_tokens.count``
 * Anthropic: ``client.messages.create`` / ``.parse`` / ``.count_tokens``
   and the ``client.messages.stream()`` helper, and the same four on
   ``client.beta.messages``
@@ -57,9 +64,11 @@ gets no answer text, as for ``create(stream=True)``.
 
 Besides the conversation itself (``messages``, ``system``, ``input``,
 ``instructions``) these request fields are redacted: ``prediction``, the
-``variables`` of a stored ``prompt``, ``metadata``, and the end user
-identifiers ``user`` and ``safety_identifier`` (an identifier that is an
-email address is personal data too; an opaque id is left as it is).
+``variables`` of a stored ``prompt``, ``metadata``, the instructions for a
+summary (Anthropic's ``compaction`` and ``context_management``), the end
+user identifiers ``user`` and ``safety_identifier``, and ``prompt_cache_key``
+(an identifier that is an email address is personal data too; an opaque id is
+left as it is). They are redacted in ``extra_body``, too.
 
 The patch is applied to one client object and the copies made from it.
 Anthropic batch requests (``messages.batches.create``) are sent with one-way
@@ -72,9 +81,8 @@ not sent (``BatchFileError``). ``client.uploads`` sends a file in parts
 as they are made, so it cannot be masked as a whole: a batch upload there
 is refused (``BatchFileError``) with a pointer to ``files.create``.
 The answers of the ``with_raw_response`` / ``with_streaming_response``
-helpers are restored in what ``parse()`` returns; their raw ``text`` /
-``json()`` keep the placeholders, and so does a raw response of a streamed
-call.
+helpers are restored in what ``parse()`` returns, also the stream of a
+streamed call. Their raw ``text``, ``json()`` and lines keep the placeholders.
 """
 
 from __future__ import annotations
@@ -84,29 +92,31 @@ import inspect
 import json
 import logging
 import os
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from opentelemetry import trace
 
-from taintward.sdk import placeholders as ph
+from taintward.sdk import _walk
 from taintward.sdk.destinations import DEST_LLM
 from taintward.sdk.instrumentation import GuardedCall
 from taintward.sdk.integrations import Ward, _resolve
-from taintward.sdk.integrations._payload import (
-    payload_redactor,
-    structure_redactor,
-    to_plain,
-)
+from taintward.sdk.integrations import _history as hist
+from taintward.sdk.integrations._common import COUNT, llm_call
+from taintward.sdk.integrations._payload import to_plain
 from taintward.sdk.integrations._stream import (
     ChatChunks,
     CompletionChunks,
+    GeminiChunks,
+    NoCall,
     Pieces,
     StreamCall,
     clone,
     get,
+    guard_raw,
     guard_stream,
     is_stream,
     json_format,
+    put,
     set_usage,
 )
 
@@ -114,33 +124,33 @@ log = logging.getLogger("taintward.sdk")
 
 _PATCHED_MARK = "__taintward_patched__"
 
-# Request fields that carry content, per API. Everything else (model,
-# temperature, tool schemas, ...) is passed through unchanged.
-# Everything in a request that can hold the user's data. The identifiers at
-# the end go to the provider too.
-_OPENAI_CHAT_FIELDS = ("messages", "prediction", "metadata", "user", "safety_identifier")
-_OPENAI_RESPONSES_FIELDS = ("input", "instructions", "prompt", "metadata", "user",
-                            "safety_identifier")
-_ANTHROPIC_FIELDS = ("messages", "system", "metadata")
+# Everything in a request that can hold the user's data, per API. The rest
+# (model, temperature, tool schemas, ...) is passed through unchanged.
+# These can say who the user is, and go to the provider too. Every request can
+# have them: the SDKs send any field that is in ``extra_body``.
+_BESIDE = ("metadata", "user", "safety_identifier", "prompt_cache_key")
+_OPENAI_CHAT_FIELDS = ("messages", "prediction", *_BESIDE)
+_OPENAI_RESPONSES_FIELDS = ("instructions", "input", "prompt", *_BESIDE)
+_ANTHROPIC_FIELDS = ("system", "messages", "compaction", "context_management", *_BESIDE)
 # The older completions API and moderations take plain text.
-_OPENAI_COMPLETIONS_FIELDS = ("prompt", "suffix", "user")
-_OPENAI_MODERATION_FIELDS = ("input",)
+_OPENAI_COMPLETIONS_FIELDS = ("prompt", "suffix", *_BESIDE)
+_OPENAI_MODERATION_FIELDS = _OPENAI_EMBEDDINGS_FIELDS = ("input", *_BESIDE)
 # decisions: classification questions about an input, answered by a model.
-_OPENAI_DECISION_FIELDS = ("input", "questions", "safety_identifier")
+_OPENAI_DECISION_FIELDS = ("input", "questions", *_BESIDE)
 
 
 def _output_view(provider: str, resp: Any) -> Any:
     """Small, JSON-able view of a provider response for taint detection."""
     if provider == "openai.chat":
-        choices = getattr(resp, "choices", None)
+        choices = get(resp, "choices")
         if choices is not None:
-            return [to_plain(getattr(c, "message", c)) for c in choices]
+            return [to_plain(get(c, "message", c)) for c in choices]
     if provider == "openai.responses":
-        out = getattr(resp, "output", None)
+        out = get(resp, "output")
         if out is not None:
             return [to_plain(o) for o in out]
     if provider == "anthropic":
-        content = getattr(resp, "content", None)
+        content = get(resp, "content")
         if content is not None:
             return [to_plain(b) for b in content]
     plain = to_plain(resp)
@@ -148,7 +158,7 @@ def _output_view(provider: str, resp: Any) -> Any:
 
 
 def _usage_attrs(span, resp: Any) -> None:
-    set_usage(span, getattr(resp, "usage", None))
+    set_usage(span, get(resp, "usage"))
 
 
 # --- streams ---------------------------------------------------------------
@@ -160,15 +170,18 @@ class _ResponseEvents:
     """Handler for OpenAI Responses API stream events.
 
     Every ``*.delta`` event with a text ``delta`` (not base64 audio) is
-    restored piece by piece
-    (``*arguments*`` ones as JSON), keyed by its item and part. Its
-    ``*.done`` event gets the held end as one extra delta event first, and
-    its full text restored. ``response.completed`` carries the whole
-    response: it is recorded (placeholder version) and restored."""
+    restored piece by piece (``*arguments*`` ones as JSON), keyed by its item
+    and part. Its ``*.done`` event gets the held end as one extra delta event
+    first, and its full text restored. When a server leaves that event out,
+    the held end comes before the next one that ends it.
+    ``response.completed`` carries the whole response: it is recorded
+    (placeholder version) and restored. ``keep``: see
+    ``_Keeper``."""
 
-    def __init__(self, pmap, *, json_text: bool = False) -> None:
+    def __init__(self, pmap, *, json_text: bool = False, keep: _Keeper | None = None) -> None:
+        self.keep = keep
         self.p = Pieces(pmap)
-        self.json_text = json_text
+        self.json_content = json_text
         self.last: dict = {}
         self.final: Any = None
         self.usage: Any = None
@@ -182,39 +195,46 @@ class _ResponseEvents:
         if not rest or key not in self.last:
             return []
         ev = clone(self.last[key])
-        ev.delta = rest
+        put(ev, "delta", rest)
         return [ev]
 
     def item(self, ev: Any) -> list:
         t = get(ev, "type") or ""
+        self.json_content = self.json_content or _json_response(get(ev, "response"))
+        if self.keep is not None:
+            if t == "response.created" or t in _RESPONSE_END:
+                self.keep.answer(get(ev, "response"))
+            elif t == "response.output_item.done":
+                self.keep.answer({"output": [get(ev, "item")]})
         delta = get(ev, "delta")
         if t.endswith(".delta") and isinstance(delta, str) and t != "response.audio.delta":
             prefix = t[:-len(".delta")]
             key = self._key(ev, prefix)
             json_mode = "arguments" in prefix or (
-                self.json_text and prefix == "response.output_text")
+                self.json_content and prefix == "response.output_text")
             ev = clone(ev)
-            ev.delta = self.p.push(key, delta, "json" if json_mode else "text")
+            put(ev, "delta", self.p.push(key, delta, "json" if json_mode else "text"))
             self.last[key] = ev
             return [ev]
         out = []
         if t.endswith(".done"):
-            key = self._key(ev, t[:-len(".done")])
-            out += self._extra(key, self.p.flush(key))
-        if t in _RESPONSE_END and get(ev, "response") is not None:
-            self.final = _output_view("openai.responses", ev.response)
-            self.usage = get(ev.response, "usage")
-        if t.endswith(".done") or t in _RESPONSE_END:
-            ev = clone(ev)
-            self.p.restore_full(ev)
-        out.append(ev)
-        return out
+            item, key = t == "response.output_item.done", self._key(ev, t[:-len(".done")])
+            out = self.end(lambda k: k == key or item and k[2] == key[2])
+        elif t in _RESPONSE_END:  # not every server sends all ``*.done`` events
+            out = self.end()
+        elif not t.endswith(".added"):
+            return [ev]
+        whole = get(ev, "response") if t in _RESPONSE_END else None
+        if whole is not None:
+            self.final = _output_view("openai.responses", whole)
+            self.usage = get(whole, "usage")
+        ev = clone(ev)
+        self.p.restore_full(ev, json_content=self.json_content)
+        return [*out, ev]
 
-    def end(self) -> list:
-        out = []
-        for key in self.p.holding():
-            out += self._extra(key, self.p.flush(key))
-        return out
+    def end(self, which: Callable[[Any], bool] | None = None) -> list:
+        """The held text of the texts that are complete, as delta events."""
+        return [e for key in self.p.holding(which) for e in self._extra(key, self.p.flush(key))]
 
     def view(self) -> Any:
         if self.final is not None:
@@ -229,17 +249,69 @@ class _ResponseEvents:
 _ANTHROPIC_DELTAS = {
     "text_delta": ("text", "text"),
     "input_json_delta": ("partial_json", "json"),
-    "thinking_delta": ("thinking", "text"),
+    "thinking_delta": ("thinking", "exact"),
+    "compaction_delta": ("content", "exact"),
 }
+
+
+class _Blocks:
+    """The content blocks of a streamed Anthropic answer, put together from
+    the events: as the model wrote them, and as the application gets them."""
+
+    def __init__(self, keep: _Keeper | None) -> None:
+        self._keep = keep
+        self.wrote: dict[int, dict] = {}
+        self.gave: dict[int, dict] = {}
+        self._signed = -1  # the last signed block
+
+    def start(self, was: Any, now: Any) -> None:
+        for blocks, ev in ((self.wrote, was), (self.gave, now)):
+            block = to_plain(get(ev, "content_block"))
+            blocks[get(ev, "index")] = dict(block) if isinstance(block, Mapping) else {}
+
+    @staticmethod
+    def add(blocks: dict[int, dict], ev: Any) -> None:
+        block, delta = blocks.setdefault(get(ev, "index"), {}), get(ev, "delta")
+        kind = get(delta, "type")
+        if kind == "citations_delta":
+            block["citations"] = [*(block.get("citations") or []), to_plain(get(delta, "citation"))]
+        elif kind == "signature_delta":
+            block["signature"] = get(delta, "signature")
+        elif kind == "compaction_delta":
+            block.update(content=get(delta, "content"), encrypted_content=get(delta, "encrypted_content"))
+        elif kind in _ANTHROPIC_DELTAS:
+            field = _ANTHROPIC_DELTAS[kind][0]
+            block[field] = (block.get(field) or "") + (get(delta, field) or "")
+
+    def stop(self, index: int) -> None:
+        for blocks in (self.wrote, self.gave):
+            text = blocks.get(index, {}).pop("partial_json", None)
+            if text:
+                try:
+                    blocks[index]["input"] = json.loads(text)
+                except ValueError:  # cut off: the application cannot send it back
+                    blocks[index]["input"] = text
+        if self._keep is not None and hist.has_signed([self.wrote.get(index)]):
+            self._keep.parts(*self.lists(self._signed))
+            self._signed = index
+
+    def lists(self, after: int = -1) -> tuple[list[dict], list[dict]]:
+        order = [i for i in sorted(self.wrote) if i > after]
+        return [self.wrote[i] for i in order], [self.gave[i] for i in order]
 
 
 class _AnthropicEvents:
     """Handler for Anthropic Messages stream events: text, tool input JSON
     and thinking deltas are restored piece by piece per content block; the
-    held end goes out as one extra delta event before ``content_block_stop``."""
+    held end goes out as one extra delta event before ``content_block_stop``.
+    ``keep``: see ``_Keeper``."""
 
-    def __init__(self, pmap, *, json_text: bool = False) -> None:
+    def __init__(self, pmap, *, json_text: bool = False, keep: _Keeper | None = None) -> None:
+        self.keep = keep
+        self.message: Any = None
+        self.whole = _Blocks(keep)
         self.p = Pieces(pmap)
+        self.json_content = json_text
         self.text_mode = "json" if json_text else "text"
         self.last: dict = {}
         self.blocks: dict = {}
@@ -255,62 +327,87 @@ class _AnthropicEvents:
         if not rest or key not in self.last:
             return []
         ev = clone(self.last[key])
-        setattr(ev.delta, key[1], rest)
+        put(get(ev, "delta"), key[1], rest)
         return [ev]
 
     def item(self, ev: Any) -> list:
-        t = get(ev, "type")
+        out, t = self._item(ev), get(ev, "type")
+        if t == "content_block_start":
+            self.whole.start(ev, out[0])
+        elif t == "content_block_delta":
+            self.whole.add(self.whole.wrote, ev)
+        for new in out:
+            if get(new, "type") == "content_block_delta":
+                self.whole.add(self.whole.gave, new)
+        if t == "content_block_stop":
+            self.whole.stop(get(ev, "index"))
+        elif t == "message_start":
+            self.message = get(ev, "message")
+        elif t == "message_stop" and self.keep is not None:
+            self.keep.answer(self.message, *self.whole.lists())
+        return out
+
+    def _item(self, ev: Any) -> list:
+        t, index = get(ev, "type"), get(ev, "index")
         if t == "message_start":
             msg = get(ev, "message")
             self._usage(get(msg, "usage"))
             if get(msg, "content"):
                 ev = clone(ev)
-                self.p.restore_full(ev.message.content)
+                self.p.restore_full(get(get(ev, "message"), "content"), json_content=self.json_content)
         elif t == "content_block_start":
+            ev = clone(ev)
             block = get(ev, "content_block")
-            self.blocks[ev.index] = (get(block, "type"), get(block, "name"))
-            if isinstance(get(block, "text"), str) and block.text:
-                ev = clone(ev)
-                ev.content_block.text = self.p.push((ev.index, "text"), block.text,
-                                                    self.text_mode)
-            elif get(block, "input"):
-                ev = clone(ev)
-                self.p.restore_full(ev.content_block.input)
+            kind = get(block, "type")
+            self.blocks[index] = (kind, get(block, "name"))
+            if hist.is_summary(to_plain(block)):  # one that was asked for comes whole
+                key = (index, "content")
+                put(block, "content", self.p.push(key, get(block, "content"), "exact") + self.p.flush(key))
+            elif kind in ("text", "thinking") and get(block, kind):
+                put(block, kind, self.p.push((index, kind), get(block, kind),
+                                             self.text_mode if kind == "text" else "exact"))
+            else:  # it comes whole: the results of a tool that the provider runs
+                self.p.restore_full(block, json_content=self.json_content)
         elif t == "content_block_delta":
-            field, mode = _ANTHROPIC_DELTAS.get(get(ev.delta, "type"), (None, None))
+            delta = get(ev, "delta")
+            field, mode = _ANTHROPIC_DELTAS.get(get(delta, "type"), (None, None))
             if field == "text":
                 mode = self.text_mode
-            value = get(ev.delta, field) if field else None
-            if field and mode and isinstance(value, str) and value:
-                key = (ev.index, field)
+            if get(delta, "type") == "citations_delta":
                 ev = clone(ev)
-                setattr(ev.delta, field, self.p.push(key, value, mode))
+                self.p.restore_full(get(get(ev, "delta"), "citation"))
+            value = get(delta, field) if field else None
+            if field and mode and isinstance(value, str) and value:
+                key = (index, field)
+                ev = clone(ev)
+                value = self.p.push(key, value, mode)
+                if field == "content":  # a summary is one piece: the SDK does not add up several
+                    value += self.p.flush(key)
+                put(get(ev, "delta"), field, value)
                 self.last[key] = ev
         elif t == "content_block_stop":
-            out = []
-            for key in self.p.holding(lambda k: k[0] == ev.index):
-                out += self._extra(key, self.p.flush(key))
-            return [*out, ev]
-        elif t == "message_delta":
+            return [*self.end(lambda k: k[0] == index), ev]
+        elif t in ("message_delta", "message_stop"):  # not every server sends the event before
             self._usage(get(ev, "usage"))
+            return [*self.end(), ev]
         return [ev]
 
-    def end(self) -> list:
-        out = []
-        for key in self.p.holding():
-            out += self._extra(key, self.p.flush(key))
-        return out
+    def end(self, which: Callable[[Any], bool] | None = None) -> list:
+        """The held text of the blocks that are complete, as delta events."""
+        return [e for key in self.p.holding(which) for e in self._extra(key, self.p.flush(key))]
 
     def view(self) -> list:
         out = []
         for idx in sorted(set(self.blocks) | {k[0] for k in self.p.keys()}):
             kind, name = self.blocks.get(idx, (None, None))
-            for field in ("text", "thinking", "partial_json"):
+            for field in ("text", "thinking", "content", "partial_json"):
                 text = self.p.raw((idx, field))
                 if text is None:
                     continue
                 if field == "partial_json":
                     out.append({"type": kind or "tool_use", "name": name, "input": text})
+                elif field == "content":
+                    out.append({"type": "compaction", "content": text})
                 else:
                     out.append({"type": field, field: text})
         return out
@@ -319,14 +416,16 @@ class _AnthropicEvents:
         set_usage(span, self.usage)
 
 
-def _stream_handler(provider: str, kwargs: dict, pmap):
+def _stream_handler(provider: str, as_json: bool, pmap, keep: _Keeper):
     if provider == "openai.chat":
-        return ChatChunks(pmap, json_content=json_format(kwargs.get("response_format")))
+        return ChatChunks(pmap, json_content=as_json, remember=keep.parts)
     if provider == "openai.responses":
-        return _ResponseEvents(pmap, json_text=json_format(kwargs.get("text")))
+        return _ResponseEvents(pmap, json_text=as_json, keep=keep)
     if provider == "openai.completions":
         return CompletionChunks(pmap)
-    return _AnthropicEvents(pmap, json_text=_anthropic_json(kwargs))
+    if provider == "gemini":
+        return GeminiChunks(pmap, json_content=as_json)
+    return _AnthropicEvents(pmap, json_text=as_json, keep=keep)
 
 
 def _anthropic_json(kwargs: dict) -> bool:
@@ -335,57 +434,83 @@ def _anthropic_json(kwargs: dict) -> bool:
     return json_format(kwargs.get("output_format")) or json_format(kwargs.get("output_config"))
 
 
-# Request fields that are the application's own data as a whole: no key in
-# them is a protocol key ({"name": ..., "id": ...} is a customer record).
-_DATA_FIELDS = frozenset({"metadata"})
+def _json_response(answer: Any) -> bool:
+    """Is this answer of the Responses API in JSON? It says so itself: the
+    format can stand in a stored prompt, or in an earlier request."""
+    return json_format(get(get(answer, "text"), "format"))
 
 
-def _request_redactor(content: dict, pmap) -> Callable:
-    """The redactor for the fields of one request. GuardedCall hands it one
-    field value at a time, so the fields in _DATA_FIELDS are told apart by
-    the object they are."""
-    data = {id(v) for k, v in content.items() if k in _DATA_FIELDS and isinstance(v, Mapping)}
-    structure, payload = structure_redactor(pmap), payload_redactor(pmap)
+def _json_answer(provider: str, kwargs: dict, answer: Any = None) -> bool:
+    """Does the request ask for a JSON answer? A program reads it, so it is
+    restored like tool call arguments."""
+    if provider == "openai.chat":
+        return json_format(kwargs.get("response_format"))
+    if provider == "openai.responses":
+        return json_format(kwargs.get("text")) or _json_response(answer)
+    if provider == "gemini":
+        config = kwargs.get("config") or kwargs.get("generationConfig")
+        kind = get(config, "responseMimeType") or get(config, "response_mime_type")
+        return kind == "application/json"
+    return provider == "anthropic" and _anthropic_json(kwargs)
 
-    def redact(value: Any, destination: str) -> Any:
-        return (payload if id(value) in data else structure)(value, destination)
-    return redact
+
+def _extra_body(kwargs: dict) -> Mapping:
+    """More fields of the request. The SDKs write them over the arguments."""
+    extra = kwargs.get("extra_body")
+    return extra if isinstance(extra, Mapping) else {}
 
 
-def _guard_request(provider: str, system: str, fields: tuple[str, ...],
-                   kwargs: dict, ward: Ward, pmap=None) -> GuardedCall:
+def _with_fields(kwargs: dict, send: Mapping) -> dict:
+    """The arguments with the redacted fields, each one where it was given."""
+    extra = _extra_body(kwargs)
+    if not extra.keys() & send.keys():
+        return {**kwargs, **send}
+    return {**kwargs, **{k: v for k, v in send.items() if k in kwargs or k not in extra},
+            "extra_body": {**extra, **{k: v for k, v in send.items() if k in extra}}}
+
+
+def _read(kwargs: dict, fields: Iterable[str]) -> dict:
+    """The arguments with a list for each generator, or other iterable, in
+    these fields. The SDKs take any, and a generator can be read only once."""
+    return {k: _walk.read_items(v, every=True) if k in fields or k == "extra_body" else v
+            for k, v in kwargs.items()}
+
+
+def _guard_request(provider: str, system: str, fields: Iterable[str], kwargs: dict, ward: Ward,
+                   pmap=None, *, framework: str | None = None, counts: bool = False,
+                   history: hist.History | None = None, operation: str = "") -> GuardedCall:
+    """The gate for one request. ``provider``: the format of the request.
+    ``system``: where it goes ("litellm": to any provider). ``counts``: see
+    ``History``. ``history``: one with the map in it. ``operation``: what the
+    span says it is for."""
     model = str(kwargs.get("model", ""))
-    content = {k: kwargs[k] for k in fields if k in kwargs}
-    return GuardedCall(
-        f"chat {model}".strip(),
-        destination=DEST_LLM,
-        jurisdiction=ward.llm_jurisdiction,
-        tracer=ward.tracer,
-        kwargs=content,
-        redact=_request_redactor(content, pmap),
-        input_attr="gen_ai.input.messages",
-        output_attr="gen_ai.output.messages",
-        input_view=lambda _a, kw: kw,
-        kind=trace.SpanKind.CLIENT,
-        attributes={
-            "gen_ai.operation.name": "chat",
-            "gen_ai.provider.name": system,
-            "gen_ai.request.model": model,
-            "taintward.framework": provider,
-        },
-    )
+    given = {**kwargs, **_extra_body(kwargs)}
+    content = {k: given[k] for k in fields if k in given}
+    history = history or hist.History(
+        pmap, to=system, steady=True if system == "anthropic" else hist.is_claude(model),
+        after=hist.goes_on_from(provider, kwargs), keeps_system=provider == "anthropic",
+        counts=counts, cut=bool(given.get("compaction")))
+    request = hist.Request(content, history)
+    call = llm_call(ward, model, framework or provider, system, content, history.pmap, redact=request.redact,
+                    view=request.view, operation=operation or (COUNT if counts else "chat"))
+    call.history = history
+    return call
 
 
-def with_instruction(provider: str, content: dict, pmap, ward: Ward) -> dict:
-    """The redacted request fields plus one system line that asks the model to
-    copy the placeholders exactly (``ward.placeholder_instruction``). Returns
+def _map_for(provider: str, kwargs: dict, ward: Ward) -> Any:
+    return hist.map_for(ward, provider, kwargs)
+
+
+def with_instruction(provider: str, content: dict, history: hist.History, ward: Ward) -> dict:
+    """The redacted request fields plus one line that asks the model to copy
+    the placeholders exactly (``ward.placeholder_instruction``). Returns
     ``content`` itself when nothing is added (no placeholders, or turned off)."""
-    if pmap is None or not len(pmap) or not getattr(ward, "placeholder_instruction", True):
+    found = history.line(ward)
+    if found is None:
         return content
-    names = ph.placeholders_in(content)
-    if not names:
-        return content
-    line = ph.instruction_for(names)
+    line, place = found
+    if place is not None:
+        return hist.with_note(content, line, place, inside=provider == "anthropic")
     if provider == "openai.chat":
         msgs = list(content.get("messages") or [])
         first = msgs[0] if msgs else None
@@ -402,29 +527,37 @@ def with_instruction(provider: str, content: dict, pmap, ward: Ward) -> dict:
         prev = content.get("system")
         if isinstance(prev, str) and prev:
             new: Any = f"{prev}\n\n{line}"
-        elif isinstance(prev, list):
+        elif _walk.is_collection(prev):
             new = [*prev, {"type": "text", "text": line}]
         else:
             new = line
         return {**content, "system": new}
+    if provider == "gemini":
+        name = "system_instruction" if "system_instruction" in content else "systemInstruction"
+        prev = content.get(name)
+        if isinstance(prev, str):
+            return {**content, name: f"{prev}\n\n{line}"}
+        prev = prev if isinstance(prev, Mapping) else {}
+        return {**content, name: {**prev, "parts": [*(prev.get("parts") or []), {"text": line}]}}
     return content
 
 
-def _send_fields(provider: str, call: GuardedCall, pmap, ward: Ward) -> dict:
+def _send_fields(provider: str, call: GuardedCall, ward: Ward) -> dict:
     """The redacted request fields to send (with the placeholder line)."""
-    send = with_instruction(provider, call.kwargs, pmap, ward)
+    send = with_instruction(provider, call.kwargs, call.history, ward)
     if send is not call.kwargs:
         call.span.set_attribute("taintward.placeholders.instruction", True)
     return send
 
 
 def _open_stream(provider: str, system: str, fields: tuple[str, ...], kwargs: dict,
-                 ward: Ward, pmap) -> tuple[StreamCall, dict]:
+                 ward: Ward, pmap, framework: str | None = None) -> tuple[StreamCall, dict]:
     """Open the span of a streamed request and redact it."""
-    sc = StreamCall(_guard_request(provider, system, fields, kwargs, ward, pmap), ward, pmap)
+    sc = StreamCall(_guard_request(provider, system, fields, kwargs, ward, pmap,
+                                   framework=framework), ward, pmap)
     call = sc.enter()
     try:
-        return sc, _send_fields(provider, call, pmap, ward)
+        return sc, _send_fields(provider, call, ward)
     except BaseException as e:
         sc.end(None, exc=e, check=False)
         raise
@@ -436,28 +569,94 @@ def _is_raw(resp: Any) -> bool:
     return hasattr(resp, "http_response") and callable(getattr(resp, "parse", None))
 
 
+def _parts(resp: Any, every: bool) -> list[list]:
+    """The lists of parts in an answer: the content of a message, then
+    LiteLLM's ``thinking_blocks`` of each choice. Not ``every``: a list
+    without a signed part is left empty."""
+    lists = [get(resp, "content"),
+             *(get(get(c, "message"), "thinking_blocks") for c in get(resp, "choices") or [])]
+    return [[to_plain(p) for p in parts or []] if every or hist.has_signed(parts) else []
+            for parts in lists]
+
+
+class _Keeper:
+    """Remembers a streamed answer for the requests that go on from it.
+    ``wrote``, ``gave``: its parts, see ``History.remember``."""
+
+    def __init__(self, provider: str, kwargs: dict, history: hist.History) -> None:
+        self.provider, self.kwargs, self.history = provider, kwargs, history
+
+    def parts(self, wrote: Sequence[Any], gave: Sequence[Any]) -> None:
+        """Some of the parts are complete."""
+        self.history.remember(wrote, gave)
+
+    def answer(self, answer: Any, wrote: Sequence[Any] = (), gave: Sequence[Any] = ()) -> None:
+        """The provider may keep the conversation."""
+        for id_ in hist.kept_as(self.provider, self.kwargs, answer):
+            self.history.keep(id_, wrote, gave)
+        self.history.keep_items(self.provider, self.kwargs, answer)
+
+
+def restore_answer(history: hist.History, provider: str, kwargs: dict, resp: Any, ward: Ward, *,
+                   span: Any = None, view: Any = None, copies: bool = False) -> Any:
+    """Check a whole answer and put the real values back. ``history``,
+    ``kwargs``: the request. ``copies``: into a copy, because the caller of
+    the provider still reads its own object (LiteLLM's logging callbacks)."""
+    pmap, kept = history.pmap, hist.kept_as(provider, kwargs, resp)
+    wrote = gave = _parts(resp, bool(kept))
+    if pmap is not None and pmap.can_restore():
+        json_content = _json_answer(provider, kwargs, resp)
+        hist.check_answer(pmap, _output_view(provider, resp) if view is None else view, span=span,
+                          json_content=json_content, strict=getattr(ward, "placeholder_strict", False))
+        resp = pmap.restore_inplace(clone(resp) if copies else resp, json_content=json_content)
+    if any(wrote):
+        gave = _parts(resp, bool(kept))
+        for was, now in zip(wrote, gave):
+            history.remember(was, now)
+    for id_ in kept:
+        history.keep(id_, wrote[0], gave[0])
+    history.keep_items(provider, kwargs, resp)
+    return resp
+
+
 def _wrap_create(original: Callable, provider: str, system: str,
-                 fields: tuple[str, ...], ward: Ward) -> Callable:
-    is_async = inspect.iscoroutinefunction(inspect.unwrap(original))
+                 fields: tuple[str, ...], ward: Ward, *, framework: str | None = None,
+                 is_async: bool | None = None, copies: bool = False, first: str = "",
+                 with_map: bool = False, handler: Callable | None = None) -> Callable:
+    """``copies``: see ``restore_answer``. ``first``: the name of an argument
+    that can be given without it. ``with_map``: ``original`` gets the
+    placeholder map, too. ``handler``: used in place of ``_stream_handler``."""
+    if is_async is None:
+        is_async = inspect.iscoroutinefunction(inspect.unwrap(original))
+
+    def named(args: tuple, kwargs: dict) -> tuple[tuple, dict]:
+        if first and args:
+            args, kwargs = args[1:], {first: args[0], **kwargs}
+        return args, _read(kwargs, fields)
+
+    def guard(kwargs: dict, pmap) -> GuardedCall:
+        return _guard_request(provider, system, fields, kwargs, ward, pmap, framework=framework)
 
     def finish(call: GuardedCall, kwargs: dict, resp: Any, pmap) -> Any:
         # Record first: the span keeps the placeholder version of the answer.
         view = _output_view(provider, resp)
         call.record_result(resp, view=view)
         _usage_attrs(call.span, resp)
-        if pmap is not None and len(pmap):
-            ph.check_output(pmap, view, span=call.span,
-                            strict=getattr(ward, "placeholder_strict", False))
-            resp = pmap.restore_inplace(resp)
-        return resp
+        return restore_answer(call.history, provider, kwargs, resp, ward, span=call.span, view=view,
+                              copies=copies)
 
-    def request(call: GuardedCall, pmap) -> dict:
-        return _send_fields(provider, call, pmap, ward)
+    def request(call: GuardedCall) -> dict:
+        return _send_fields(provider, call, ward)
+
+    def ask(pmap: Any, args: tuple, kwargs: dict, fields: dict) -> Any:
+        return original(*((pmap,) if with_map else ()), *args, **_with_fields(kwargs, fields))
 
     def open_stream(kwargs: dict, pmap) -> tuple[StreamCall, dict]:
-        return _open_stream(provider, system, fields, kwargs, ward, pmap)
+        return _open_stream(provider, system, fields, kwargs, ward, pmap, framework)
 
     def stream(sc: StreamCall, kwargs: dict, resp: Any, pmap) -> Any:
+        if _is_raw(resp):
+            return guard_raw(resp, sc, lambda parsed: stream(sc, kwargs, parsed, pmap))
         if not is_stream(resp):  # a full answer after all
             try:
                 resp = sc.run(finish, sc.call, {**kwargs, "stream": False}, resp, pmap)
@@ -466,22 +665,24 @@ def _wrap_create(original: Callable, provider: str, system: str,
                 raise
             sc.end(None, check=False)
             return resp
-        return guard_stream(resp, sc, _stream_handler(provider, kwargs, pmap))
+        return guard_stream(resp, sc, (handler or _stream_handler)(
+            provider, _json_answer(provider, kwargs), pmap, _Keeper(provider, kwargs, sc.call.history)))
 
     if is_async:
         @functools.wraps(original)
         async def acreate(*args, **kwargs):
-            pmap = ward.llm_placeholder_map()
+            args, kwargs = named(args, kwargs)
+            pmap = _map_for(provider, kwargs, ward)
             if kwargs.get("stream"):
                 sc, send = open_stream(kwargs, pmap)
                 try:
-                    resp = await sc.arun(original(*args, **{**kwargs, **send}))
+                    resp = await sc.arun(ask(pmap, args, kwargs, send))
                 except BaseException as e:
                     sc.end(None, exc=e, check=False)
                     raise
                 return stream(sc, kwargs, resp, pmap)
-            with _guard_request(provider, system, fields, kwargs, ward, pmap) as call:
-                resp = await original(*args, **{**kwargs, **request(call, pmap)})
+            with guard(kwargs, pmap) as call:
+                resp = await ask(pmap, args, kwargs, request(call))
                 if _is_raw(resp):
                     # The SDK keeps the parsed answer, so restoring it in
                     # place is what every later parse() returns.
@@ -497,17 +698,18 @@ def _wrap_create(original: Callable, provider: str, system: str,
 
     @functools.wraps(original)
     def create(*args, **kwargs):
-        pmap = ward.llm_placeholder_map()
+        args, kwargs = named(args, kwargs)
+        pmap = _map_for(provider, kwargs, ward)
         if kwargs.get("stream"):
             sc, send = open_stream(kwargs, pmap)
             try:
-                resp = sc.run(original, *args, **{**kwargs, **send})
+                resp = sc.run(ask, pmap, args, kwargs, send)
             except BaseException as e:
                 sc.end(None, exc=e, check=False)
                 raise
             return stream(sc, kwargs, resp, pmap)
-        with _guard_request(provider, system, fields, kwargs, ward, pmap) as call:
-            resp = original(*args, **{**kwargs, **request(call, pmap)})
+        with guard(kwargs, pmap) as call:
+            resp = ask(pmap, args, kwargs, request(call))
             if _is_raw(resp):
                 # The SDK keeps the parsed answer, so restoring it in place is
                 # what every later parse() returns.
@@ -517,6 +719,97 @@ def _wrap_create(original: Callable, provider: str, system: str,
         return resp
     setattr(create, _PATCHED_MARK, True)
     return create
+
+
+# --- What OpenAI keeps --------------------------------------------------------
+
+
+def _wrap_look_up(original: Callable, name: str, ward: Ward) -> Callable:
+    """A call that reads what OpenAI has kept: an answer, or a conversation
+    and its items. ``name``: the argument with the id. It leads to the values,
+    see ``History.keep``. Nothing but the id is sent, so there is no span."""
+    provider = "openai.responses"
+
+    def look_up(args: tuple, kwargs: dict) -> tuple[dict, Any]:
+        request = {"conversation": kwargs[name] if name in kwargs else args[0] if args else None}
+        return request, _map_for(provider, request, ward)
+
+    def restored(request: dict, pmap: Any, out: Any) -> Any:
+        if pmap is None or not pmap.can_restore():
+            return out
+        history = hist.History(pmap, to="openai", after=hist.goes_on_from(provider, request))
+        if is_stream(out):
+            return guard_stream(out, StreamCall(NoCall(), ward, pmap), _stream_handler(
+                provider, False, pmap, _Keeper(provider, request, history)))
+        if get(out, "object") == "response":
+            return restore_answer(history, provider, request, out, ward)
+        return _restored_pages(out, pmap)
+
+    if inspect.iscoroutinefunction(inspect.unwrap(original)):
+        @functools.wraps(original)
+        async def aread(*args, **kwargs):
+            request, pmap = look_up(args, kwargs)
+            out = await original(*args, **kwargs)
+            if not _is_raw(out):
+                return restored(request, pmap, out)
+            parsed = out.parse()  # the SDK keeps it, see ``_wrap_create``
+            if inspect.isawaitable(parsed):
+                parsed = await parsed
+            restored(request, pmap, parsed)
+            return out
+        setattr(aread, _PATCHED_MARK, True)
+        return aread
+
+    @functools.wraps(original)
+    def read(*args, **kwargs):
+        request, pmap = look_up(args, kwargs)
+        out = original(*args, **kwargs)
+        if not _is_raw(out):
+            return restored(request, pmap, out)
+        restored(request, pmap, out.parse())
+        return out
+    setattr(read, _PATCHED_MARK, True)
+    return read
+
+
+def _restored_pages(page: Any, pmap: Any) -> Any:
+    """What OpenAI has kept, with the real values. Of a list, this is one
+    page: the next ones get them, too."""
+    fetch = getattr(page, "_get_page", None)
+    if fetch is not None:  # the async client: the first page is still to come
+        async def first_page() -> Any:
+            return _restored_pages(await fetch(), pmap)
+        page._get_page = first_page
+        return page
+    pmap.restore_inplace(page)
+    following = getattr(page, "get_next_page", None)
+    if following is None:
+        return page
+    if inspect.iscoroutinefunction(following):
+        async def get_next_page() -> Any:
+            return _restored_pages(await following(), pmap)
+    else:
+        def get_next_page() -> Any:  # type: ignore[misc]
+            return _restored_pages(following(), pmap)
+    object.__setattr__(page, "get_next_page", get_next_page)  # it is a pydantic object
+    return page
+
+
+def _patch_kept(client: Any, ward: Ward) -> None:
+    """OpenAI's conversations, and answers that are asked for later."""
+    conversations = _sub(client, "conversations")
+    calls = [(conversations, ("create", "update"), ("retrieve",), "conversation_id"),
+             (_sub(conversations, "items"), ("create",), ("retrieve", "list", "delete"), "conversation_id")]
+    for responses in (_sub(client, "responses"), _sub(client, "beta", "responses")):
+        calls += [(responses, (), ("retrieve", "cancel"), "response_id"),
+                  (_sub(responses, "input_items"), (), ("list",), "response_id")]
+    for resource, sends, reads, name in calls:
+        for method in (*sends, *reads):
+            original = getattr(resource, method, None)
+            if original is None or getattr(original, _PATCHED_MARK, False):
+                continue
+            setattr(resource, method, _wrap_look_up(original, name, ward) if method in reads else _wrap_create(
+                original, "openai.conversations", "openai", ("items", *_BESIDE), ward, first=name))
 
 
 # --- Anthropic messages.stream() ---------------------------------------------
@@ -566,7 +859,8 @@ def _guard_message_stream(sc: StreamCall, ms: Any, kwargs: dict, pmap) -> Any:
                     "with this SDK version; they keep their placeholders")
         sc.end(None, check=False)
         return ms
-    guarded = guard_stream(raw, sc, _AnthropicEvents(pmap, json_text=_anthropic_json(kwargs)))
+    guarded = guard_stream(raw, sc, _stream_handler(
+        "anthropic", _json_answer("anthropic", kwargs), pmap, _Keeper("anthropic", kwargs, sc.call.history)))
     if guarded is not raw:
         ms._raw_stream = guarded
     try:
@@ -581,10 +875,11 @@ def _wrap_message_stream(original: Callable, ward: Ward, is_async: bool) -> Call
     provider = system = "anthropic"
 
     def open_(args: tuple, kwargs: dict) -> tuple[StreamCall, Any, Any]:
-        pmap = ward.llm_placeholder_map()
+        kwargs = _read(kwargs, _ANTHROPIC_FIELDS)
+        pmap = _map_for(provider, kwargs, ward)
         sc, send = _open_stream(provider, system, _ANTHROPIC_FIELDS, kwargs, ward, pmap)
         try:
-            manager = sc.run(original, *args, **{**kwargs, **send})
+            manager = sc.run(original, *args, **_with_fields(kwargs, send))
         except BaseException as e:
             sc.end(None, exc=e, check=False)
             raise
@@ -632,20 +927,23 @@ def _patch_message_stream(resource: Any, ward: Ward) -> bool:
 def _wrap_embeddings(original: Callable, ward: Ward) -> Callable:
     from taintward.sdk.integrations._embed import embed_async, embed_sync
 
+    def request(kwargs: dict) -> tuple[str, dict]:
+        given = {**kwargs, **_extra_body(kwargs)}
+        return str(kwargs.get("model", "")), {
+            k: given[k] for k in _OPENAI_EMBEDDINGS_FIELDS if given.get(k) is not None}
+
     if inspect.iscoroutinefunction(inspect.unwrap(original)):
         @functools.wraps(original)
         async def acreate(*args, **kwargs):
-            return await embed_async(
-                ward, "openai", "openai", str(kwargs.get("model", "")), kwargs.get("input"),
-                lambda texts: original(*args, **{**kwargs, "input": texts}))
+            return await embed_async(ward, "openai", "openai", *request(kwargs),
+                                     lambda sent: original(*args, **_with_fields(kwargs, sent)))
         setattr(acreate, _PATCHED_MARK, True)
         return acreate
 
     @functools.wraps(original)
     def create(*args, **kwargs):
-        return embed_sync(
-            ward, "openai", "openai", str(kwargs.get("model", "")), kwargs.get("input"),
-            lambda texts: original(*args, **{**kwargs, "input": texts}))
+        return embed_sync(ward, "openai", "openai", *request(kwargs),
+                          lambda sent: original(*args, **_with_fields(kwargs, sent)))
     setattr(create, _PATCHED_MARK, True)
     return create
 
@@ -658,43 +956,44 @@ def _patch_embeddings(resource: Any, ward: Ward) -> bool:
     return True
 
 
-def _wrap_count_tokens(original: Callable, provider: str, system: str,
-                       fields: tuple[str, ...], ward: Ward) -> Callable:
+def _wrap_one_way(original: Callable, provider: str, system: str, fields: tuple[str, ...], ward: Ward,
+                  operation: str, *, framework: str | None = None, masks: bool = False) -> Callable:
     """Calls whose answer holds none of the sent text (token counting,
-    moderation, compaction) still send it to the provider: redact it the
-    same way, with no placeholder line. Nothing is restored."""
+    moderation) still send it to the provider: redact it the same way, with
+    no placeholder line. Nothing is restored. ``masks``: for a text that is
+    not read by a model."""
+    def guard(kwargs: dict) -> tuple[dict, GuardedCall]:
+        kwargs = _read(kwargs, fields)
+        pmap = None if masks else _map_for(provider, kwargs, ward)
+        return kwargs, _guard_request(provider, system, fields, kwargs, ward, pmap, framework=framework,
+                                      counts=True, operation=operation)
+
     if inspect.iscoroutinefunction(inspect.unwrap(original)):
         @functools.wraps(original)
-        async def acount(*args, **kwargs):
-            with _guard_request(provider, system, fields, kwargs, ward,
-                                ward.llm_placeholder_map()) as call:
-                return await original(*args, **{**kwargs, **call.kwargs})
-        setattr(acount, _PATCHED_MARK, True)
-        return acount
+        async def asend(*args, **kwargs):
+            kwargs, call = guard(kwargs)
+            with call:
+                return await original(*args, **_with_fields(kwargs, call.kwargs))
+        setattr(asend, _PATCHED_MARK, True)
+        return asend
 
     @functools.wraps(original)
-    def count(*args, **kwargs):
-        with _guard_request(provider, system, fields, kwargs, ward,
-                            ward.llm_placeholder_map()) as call:
-            return original(*args, **{**kwargs, **call.kwargs})
-    setattr(count, _PATCHED_MARK, True)
-    return count
+    def send(*args, **kwargs):
+        kwargs, call = guard(kwargs)
+        with call:
+            return original(*args, **_with_fields(kwargs, call.kwargs))
+    setattr(send, _PATCHED_MARK, True)
+    return send
 
 
-def _patch_count_tokens(resource: Any, provider: str, system: str,
-                        fields: tuple[str, ...], ward: Ward) -> bool:
-    return _patch_redact_only(resource, "count_tokens", provider, system, fields, ward)
-
-
-def _patch_redact_only(resource: Any, method: str, provider: str, system: str,
-                       fields: tuple[str, ...], ward: Ward) -> bool:
-    """Patch ``resource.method`` with _wrap_count_tokens: the request is
-    redacted, the answer is returned as it is."""
+def _patch_one_way(resource: Any, method: str, provider: str, system: str, fields: tuple[str, ...],
+                   ward: Ward, operation: str = COUNT, *, masks: bool = False) -> bool:
+    """Patch ``resource.method`` with ``_wrap_one_way``."""
     original = getattr(resource, method, None) if resource is not None else None
     if original is None or getattr(original, _PATCHED_MARK, False):
         return False
     try:
-        setattr(resource, method, _wrap_count_tokens(original, provider, system, fields, ward))
+        setattr(resource, method, _wrap_one_way(original, provider, system, fields, ward, operation, masks=masks))
     except Exception:  # noqa: BLE001 - a resource that cannot be patched
         log.warning("taintward: could not patch %s; it sends text unredacted", method)
         return False
@@ -724,12 +1023,8 @@ def _batch_call(what: str, provider: str, system: str, ward: Ward,
                 content: list[dict]) -> GuardedCall:
     """One guarded call over the content fields of every request in a batch,
     redacted with one-way masks (no placeholder map)."""
-    structure, payload = structure_redactor(None), payload_redactor(None)
-
     def redact(value: Any, destination: str) -> Any:
-        return [{k: (payload if k in _DATA_FIELDS and isinstance(v, Mapping)
-                     else structure)(v, destination) for k, v in item.items()}
-                for item in value]
+        return [{k: hist.redact_field(k, v, destination) for k, v in item.items()} for item in value]
     return GuardedCall(
         f"batch {what}", destination=DEST_LLM, jurisdiction=ward.llm_jurisdiction,
         tracer=ward.tracer, kwargs={"requests": content}, redact=redact,
@@ -746,36 +1041,37 @@ def _wrap_batches_create(original: Callable, provider: str, system: str,
     one-way masks instead, and the first call says so."""
     warned: list[bool] = []
 
-    def guard(kwargs: dict) -> tuple[GuardedCall, list]:
+    def guard(kwargs: dict) -> tuple[GuardedCall, Callable[[], dict]]:
         _warn_batch_once(warned, f"{what} requests")
-        requests = [to_plain(r) for r in (kwargs.get("requests") or [])]
+        given = _read({**kwargs, **_extra_body(kwargs)}, ("requests",))
+        requests = [to_plain(r) for r in given.get("requests") or []]
         content = [{k: p[k] for k in fields if k in p}
                    for p in ((r.get("params") or {}) if isinstance(r, Mapping) else {}
                              for r in requests)]
-        return _batch_call(what, provider, system, ward, content), requests
+        call = _batch_call(what, provider, system, ward, content)
 
-    def send(call: GuardedCall, requests: list) -> list:
-        out = []
-        for r, redacted in zip(requests, call.kwargs["requests"]):
-            if isinstance(r, Mapping) and isinstance(r.get("params"), Mapping):
-                r = {**r, "params": {**r["params"], **redacted}}
-            out.append(r)
-        return out
+        def send() -> dict:
+            out = [{**r, "params": {**r["params"], **redacted}}
+                   if isinstance(r, Mapping) and isinstance(r.get("params"), Mapping) else r
+                   for r, redacted in zip(requests, call.kwargs["requests"])]
+            return _with_fields(kwargs, {"requests": out, **{
+                k: hist.redact_field(k, given[k], DEST_LLM) for k in _BESIDE if k in given}})
+        return call, send
 
     if inspect.iscoroutinefunction(inspect.unwrap(original)):
         @functools.wraps(original)
         async def acreate(*args, **kwargs):
-            call, requests = guard(kwargs)
+            call, send = guard(kwargs)
             with call:
-                return await original(*args, **{**kwargs, "requests": send(call, requests)})
+                return await original(*args, **send())
         setattr(acreate, _PATCHED_MARK, True)
         return acreate
 
     @functools.wraps(original)
     def create(*args, **kwargs):
-        call, requests = guard(kwargs)
+        call, send = guard(kwargs)
         with call:
-            return original(*args, **{**kwargs, "requests": send(call, requests)})
+            return original(*args, **send())
     setattr(create, _PATCHED_MARK, True)
     return create
 
@@ -799,9 +1095,9 @@ def _patch_batches(resource: Any, provider: str, system: str, fields: tuple[str,
 _OPENAI_BATCH_FIELDS: dict[str, tuple[str, ...]] = {
     "/v1/chat/completions": _OPENAI_CHAT_FIELDS,
     "/v1/responses": _OPENAI_RESPONSES_FIELDS,
-    "/v1/embeddings": ("input", "user"),
-    "/v1/completions": ("prompt", "suffix", "user"),
-    "/v1/moderations": ("input",),
+    "/v1/embeddings": _OPENAI_EMBEDDINGS_FIELDS,
+    "/v1/completions": _OPENAI_COMPLETIONS_FIELDS,
+    "/v1/moderations": _OPENAI_MODERATION_FIELDS,
 }
 
 
@@ -847,7 +1143,7 @@ def _parse_batch_file(data: bytes) -> list[dict]:
             continue
         try:
             item = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             raise BatchFileError(f"taintward: line {n} of the batch file is not JSON; "
                                  "the file was not sent") from None
         url = item.get("url") if isinstance(item, dict) else None
@@ -859,6 +1155,13 @@ def _parse_batch_file(data: bytes) -> list[dict]:
                                  "endpoint Taintward does not know; the file was not sent")
         requests.append(item)
     return requests
+
+
+def _json_line(value: dict) -> bytes:
+    try:
+        return json.dumps(value, ensure_ascii=False).encode() + b"\n"
+    except UnicodeEncodeError:  # half an emoji: only an escape can hold it
+        return json.dumps(value).encode() + b"\n"
 
 
 def _wrap_files_create(original: Callable, ward: Ward) -> Callable:
@@ -877,10 +1180,9 @@ def _wrap_files_create(original: Callable, ward: Ward) -> Callable:
         call = _batch_call("files", "openai.batch", "openai", ward, content)
 
         def send() -> dict:
-            lines = [json.dumps({**r, "body": {**r["body"], **masked}}, ensure_ascii=False)
+            lines = [{**r, "body": {**r["body"], **masked}}
                      for r, masked in zip(requests, call.kwargs["requests"])]
-            body = ("\n".join(lines) + "\n").encode("utf-8")
-            return {**kwargs, "file": (name, body, *rest)}
+            return {**kwargs, "file": (name, b"".join(map(_json_line, lines)), *rest)}
         return call, send
 
     if inspect.iscoroutinefunction(inspect.unwrap(original)):
@@ -965,12 +1267,12 @@ def _patch_copies(client: Any, protect: Callable, ward: Ward) -> None:
 
 
 def _patch(resource: Any, provider: str, system: str, fields: tuple[str, ...],
-           ward: Ward) -> bool:
+           ward: Ward, names: tuple[str, ...] = ("create", "parse")) -> bool:
     """Patch ``create`` and ``parse`` (which sends its own request)."""
     if resource is None:
         return False
     patched = False
-    for name in ("create", "parse"):
+    for name in names:
         original = getattr(resource, name, None)
         if original is None or getattr(original, _PATCHED_MARK, False):
             continue
@@ -984,10 +1286,11 @@ def protect_openai(client: Any, *, ward: Ward | None = None) -> Any:
     and return it. Safe to call twice (the second call does nothing).
 
     Covered: chat completions and responses (also under ``client.beta``),
-    the older completions API, embeddings, moderations, decisions, responses
-    compaction and input token counting, and batch files. Calls that store
-    data with OpenAI for later (assistants, threads, vector stores, files
-    for other purposes, audio, images, video) are not; see the threat model.
+    the conversations that OpenAI keeps, the older completions API,
+    embeddings, moderations, decisions, responses compaction and input token
+    counting, and batch files. Assistants, threads, vector stores, files for
+    other purposes, audio, images, video, realtime and websockets are not;
+    see the threat model.
     """
     w = ward or _resolve(None, None)
     chat = getattr(client, "chat", None)
@@ -1004,16 +1307,20 @@ def protect_openai(client: Any, *, ward: Ward | None = None) -> Any:
     _patch(_sub(client, "beta", "responses"), "openai.responses", "openai",
            _OPENAI_RESPONSES_FIELDS, w)
     for responses in (_sub(client, "responses"), _sub(client, "beta", "responses")):
-        _patch_redact_only(responses, "compact", "openai.responses", "openai",
-                           _OPENAI_RESPONSES_FIELDS, w)
-        _patch_redact_only(_sub(responses, "input_tokens"), "count", "openai.responses",
-                           "openai", _OPENAI_RESPONSES_FIELDS, w)
-    _patch_redact_only(_sub(client, "moderations"), "create", "openai.moderations", "openai",
-                       _OPENAI_MODERATION_FIELDS, w)
-    _patch_redact_only(_sub(client, "decisions"), "create", "openai.decisions", "openai",
-                       _OPENAI_DECISION_FIELDS, w)
+        _patch(responses, "openai.responses", "openai", _OPENAI_RESPONSES_FIELDS, w, ("compact",))
+        _patch_one_way(_sub(responses, "input_tokens"), "count", "openai.responses", "openai",
+                       _OPENAI_RESPONSES_FIELDS, w)
+    _patch_one_way(_sub(client, "moderations"), "create", "openai.moderations", "openai",
+                   _OPENAI_MODERATION_FIELDS, w, "moderation")
+    _patch_one_way(_sub(client, "decisions"), "create", "openai.decisions", "openai",
+                   _OPENAI_DECISION_FIELDS, w, "decision")
+    # The requests are in a file (see ``_patch_batch_files``).
+    _patch_one_way(_sub(client, "batches"), "create", "openai.batches", "openai", _BESIDE, w, "batch", masks=True)
     if not patched and not _already(client, "openai"):
         raise TypeError("client has no chat.completions.create or responses.create")
+    # New metadata for an answer that OpenAI keeps.
+    _patch_one_way(_sub(client, "chat", "completions"), "update", "openai.chat", "openai", _BESIDE, w, "chat", masks=True)
+    _patch_kept(client, w)
     _patch_batch_files(getattr(client, "files", None), w)
     uploads = getattr(client, "uploads", None)
     original = getattr(uploads, "create", None)
@@ -1038,7 +1345,7 @@ def protect_anthropic(client: Any, *, ward: Ward | None = None) -> Any:
         patched |= _patch_message_stream(messages, w)
     if not patched and not _already(client, "anthropic"):
         raise TypeError("client has no messages.create")
-    _patch_count_tokens(messages, "anthropic", "anthropic", _ANTHROPIC_FIELDS, w)
+    _patch_one_way(messages, "count_tokens", "anthropic", "anthropic", _ANTHROPIC_FIELDS, w)
     _patch_batches(messages, "anthropic", "anthropic", _ANTHROPIC_FIELDS, w, "messages.batches")
     # The beta namespace is a second set of the same endpoints.
     try:
@@ -1048,7 +1355,7 @@ def protect_anthropic(client: Any, *, ward: Ward | None = None) -> Any:
     if beta is not None:
         if _patch(beta, "anthropic", "anthropic", _ANTHROPIC_FIELDS, w):
             _patch_message_stream(beta, w)
-        _patch_count_tokens(beta, "anthropic", "anthropic", _ANTHROPIC_FIELDS, w)
+        _patch_one_way(beta, "count_tokens", "anthropic", "anthropic", _ANTHROPIC_FIELDS, w)
         _patch_batches(beta, "anthropic", "anthropic", _ANTHROPIC_FIELDS, w,
                        "beta.messages.batches")
     _patch_copies(client, protect_anthropic, w)

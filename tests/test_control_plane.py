@@ -42,6 +42,9 @@ def app(tmp_path):
     return App(_config(tmp_path))
 
 
+TOO_DEEP = b"[" * 100_000  # json.loads raises a RecursionError for it, not a ValueError
+
+
 def call(app, method, target, who=None, body=b"", **headers):
     if who:
         headers["Authorization"] = f"Bearer {TOK[who]}"
@@ -151,7 +154,7 @@ def test_policy_versions_etags_and_isolation(app):
     assert [v["version"] for v in hist] == [2, 1] and hist[0]["by"] == "ops"
     # bad documents are refused and change nothing
     for bad in ({"destinations": {"x": "nowhere"}}, {"rules": []},
-                {"destinations": {"x": ["external", "u s"]}}, [1]):
+                {"destinations": {"x": ["external", "u s"]}}, [1], TOO_DEEP):
         assert call(app, "PUT", "/v1/policy", "acme-ops", bad).status == 400
     assert js(call(app, "GET", "/v1/policy", "acme-app"))["version"] == 2
     # the other tenant sees none of it
@@ -250,10 +253,22 @@ def test_upload_formats_and_limits(tmp_path):
         "Content-Type": "application/json", "Content-Encoding": "gzip"}).status == 413
     for ctype, body, status in [("text/plain", b"{}", 415), ("application/json", b"[1]", 400),
                                 ("application/json", b"{", 400),
+                                ("application/json", TOO_DEEP, 400),
                                 ("application/x-protobuf", b"\xff\xff\xff", 400),
                                 ("application/json", b"{}", 400)]:
         assert call(app, "POST", "/v1/traces", "acme-app", body,
                     **{"Content-Type": ctype}).status == status, (ctype, body)
+
+
+def test_upload_with_half_an_emoji(app):
+    """A program that cut a text in the middle of an emoji sends one; the
+    whole upload was refused."""
+    args = json.dumps({"body": f"ssn {SSN} \ud83d"})
+    r = call(app, "POST", "/v1/traces", "acme-app",
+             violation_doc(args=args, **{"host.note": "cut here \ud83d"}))
+    assert r.status == 200
+    spans = app.store("acme").spans(T0 - 10**9, T0 + 10**9)
+    assert {s.trace_id for s in spans} == {"a" * 32}
 
 
 def test_mask_string_keeps_the_longest_overlapping_match():
@@ -303,7 +318,8 @@ def test_audit_endpoint_uses_the_tenant_policy_and_home(app):
     # globex has no policy: both tools unmapped, no traces
     res2 = js(call(app, "POST", "/v1/audit", "globex-ops", {"tools": tools}))
     assert res2["unmapped"] == ["get_customer", "send_email"] and res2["summary"]["observed"] == 0
-    assert call(app, "POST", "/v1/audit", "acme-dpo", {"tool": []}).status == 400
+    for bad in ({"tool": []}, TOO_DEEP):
+        assert call(app, "POST", "/v1/audit", "acme-dpo", bad).status == 400
     r = call(app, "POST", "/v1/audit?format=md", "acme-dpo", {"tools": tools})
     assert r.body.startswith(b"# Data over-exposure audit")
 

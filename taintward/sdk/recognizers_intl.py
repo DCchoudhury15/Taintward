@@ -405,7 +405,7 @@ _LOCAL_PHONE = re.compile(
 _PHONE_WINDOW = 40
 
 
-def _phone_possible(number: str) -> bool:
+def _phone_possible(number: str, *, valid: bool = False) -> bool:
     try:
         import phonenumbers
     except ImportError:  # pragma: no cover - presidio depends on it
@@ -414,7 +414,31 @@ def _phone_possible(number: str) -> bool:
         num = phonenumbers.parse(number, None)
     except phonenumbers.NumberParseException:
         return False
-    return phonenumbers.is_possible_number(num)
+    return phonenumbers.is_valid_number(num) if valid else phonenumbers.is_possible_number(num)
+
+
+# A date right behind a number, as in a log line.
+_THEN_DATE = re.compile(r"[ .,/-](?:(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
+                        r"|\d\d?([./])\d\d?\1(?:19|20)\d\d)(?!\d)")
+_GROUP_END = re.compile(r"\d\)?(?!\d)")
+
+
+def _phone_end(text: str, start: int, end: int, most: int) -> int | None:
+    """Where the phone number ends that was found at ``start``. Digits of the
+    next number can be in it: "+1 415 555 0134 2025-12-01", "+91 98765 43210
+    12345". ``most``: the digits that it can have. None: it is none."""
+    def digits(stop: int) -> int:
+        return sum(c.isdigit() for c in text[start:stop])
+
+    date = _THEN_DATE.search(text, start, end + 12)
+    if date is not None and date.start() < end and digits(date.start()) >= 8:
+        end = date.start()
+    if digits(end) <= most:
+        return end
+    if text[start] != "+":
+        return None
+    ends = [m.end() for m in _GROUP_END.finditer(text, start, end) if 8 <= digits(m.end()) <= most]
+    return next((stop for stop in reversed(ends) if _phone_possible(text[start:stop], valid=True)), None)
 
 
 def intl_phone(text: str, key_words: str) -> list[tuple]:
@@ -428,19 +452,22 @@ def intl_phone(text: str, key_words: str) -> list[tuple]:
     out = []
     if "+" in text:
         for m in _INTL_PHONE.finditer(text):
-            digits = re.sub(r"\D", "", m.group(0))
-            if 9 <= len(digits) <= 15 or (len(digits) == 8 and _phone_possible(m.group(0))):
-                out.append(("PHONE_NUMBER", m.start(), m.end(), 0.6))
+            end = _phone_end(text, *m.span(), 15)
+            number = text[m.start():end]
+            digits = re.sub(r"\D", "", number)
+            if end is not None and (len(digits) >= 9 or len(digits) == 8 and _phone_possible(number)):
+                out.append(("PHONE_NUMBER", m.start(), end, 0.6))
     key_hit = _phone_key(key_words)
     low = None if key_hit else _ascii_lower(text)
     if key_hit or _has(_PHONE_WORD, _PHONE_WORD_LOW, text, low):
         for m in _LOCAL_PHONE.finditer(text):
-            digits = re.sub(r"\D", "", m.group(0))
-            if not 8 <= len(digits) <= 13 or _STARTS_DATE.match(m.group(0).lstrip("(")):
+            end = _phone_end(text, *m.span(), 13)
+            if end is None or sum(c.isdigit() for c in text[m.start():end]) < 8 or _STARTS_DATE.match(
+                    m.group(0).lstrip("(")):
                 continue
             if key_hit or _has(_PHONE_WORD, _PHONE_WORD_LOW, text, low,
                                max(0, m.start() - _PHONE_WINDOW), m.start()):
-                out.append(("PHONE_NUMBER", m.start(), m.end(), 0.6))
+                out.append(("PHONE_NUMBER", m.start(), end, 0.6))
     return out
 
 
@@ -530,6 +557,9 @@ _XML_SECRET = re.compile(r"(?i)<((?:\w+:)?(?:password|passwd|secret|api_?key|acc
                          r"([^<\s]{4,200})</\1>")
 
 
+# "?user=x&access_token=": the key is a part of a URL, where "&" ends a value.
+_URL_KEY = re.compile(r"[?&][\w.\-]{0,64}$")
+
 # The same score as the generic "api_key=..." pattern, so when both fire on
 # the same key only the longer hit is kept.
 _INLINE_SCORE = 0.5
@@ -549,7 +579,11 @@ def inline_secret(text: str, key_words: str) -> list[tuple]:
         return []
     out = []
     for m in _INLINE_SECRET.finditer(text):
-        value = m.group(1).rstrip(".")
+        value = m.group(1)
+        if ("&" in value and text[m.start(1) - 1] == "="
+                and _URL_KEY.search(text, max(0, m.start() - 65), m.start())):
+            value = value[:value.index("&")]
+        value = value.rstrip(".")
         if secret_like(value):
             out.append(("GENERIC_API_KEY", m.start(1), m.start(1) + len(value), _INLINE_SCORE))
     if "<" in text:

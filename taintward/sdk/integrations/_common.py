@@ -13,21 +13,24 @@ checks keep working and the original object is not changed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import copy
 from typing import Any, AsyncGenerator, AsyncIterator, Callable, Generator, Iterator
 
 from opentelemetry import trace
 
-from taintward.sdk import placeholders as ph
 from taintward.sdk.destinations import DEST_LLM
+from taintward.sdk.detect import detect_mapping
 from taintward.sdk.instrumentation import GuardedCall
 from taintward.sdk.integrations import Ward
+from taintward.sdk.integrations import _history as hist
 from taintward.sdk.integrations._payload import (
     allow_masked_view,
     payload_redactor,
     structure_redactor,
 )
+from taintward.sdk.redact import has_known
 
 PATCHED = "__taintward_ward__"
 
@@ -50,37 +53,65 @@ def tool_call(ward: Ward, name: str, framework: str, *, args: Any = (),
 
 def llm_call(ward: Ward, model: str, framework: str, system: str, content: dict,
              pmap, *, redact: Callable[[Any, str], Any] | None = None,
-             view: Callable[[dict], Any] | None = None) -> GuardedCall:
+             view: Callable[[dict], Any] | None = None, operation: str = "chat") -> GuardedCall:
     """Gate for one model request. ``content`` holds only the fields that carry
-    user data; ``call.kwargs`` then holds them redacted."""
+    user data; ``call.kwargs`` then holds them redacted. ``operation``: what
+    the span says it is for."""
     return GuardedCall(
-        f"chat {model}".strip(), destination=DEST_LLM, jurisdiction=ward.llm_jurisdiction,
+        f"{operation} {model}".strip(), destination=DEST_LLM, jurisdiction=ward.llm_jurisdiction,
         tracer=ward.tracer, kwargs=content, redact=redact or structure_redactor(pmap),
         input_attr="gen_ai.input.messages", output_attr="gen_ai.output.messages",
         input_view=(lambda _a, kw: view(kw)) if view else (lambda _a, kw: kw),
         kind=trace.SpanKind.CLIENT,
-        attributes={"gen_ai.operation.name": "chat", "gen_ai.provider.name": system,
+        attributes={"gen_ai.operation.name": operation, "gen_ai.provider.name": system,
                     "gen_ai.request.model": model, "taintward.framework": framework},
     )
 
 
-def finish_llm(call: GuardedCall, ward: Ward, pmap, view: Any, *, spaced: bool = True) -> bool:
+COUNT = "count_tokens"
+
+
+def finish_llm(call: GuardedCall, ward: Ward, pmap, view: Any, *, spaced: bool = True,
+               json_content: bool = False) -> bool:
     """Record the answer (placeholder version) and check it. Returns True when
-    the caller should restore it. ``spaced=False`` for a streamed answer."""
+    the caller should restore it. ``spaced=False`` for a streamed answer,
+    ``json_content`` when the request asked for a JSON answer."""
     call.record_result(view, view=view)
-    if pmap is None or not len(pmap):
+    if pmap is None or not pmap.can_restore():
         return False
-    ph.check_output(pmap, view, span=call.span, spaced=spaced,
-                    strict=getattr(ward, "placeholder_strict", False))
+    hist.check_answer(pmap, view, span=call.span, spaced=spaced, json_content=json_content,
+                      strict=getattr(ward, "placeholder_strict", False))
     return True
 
 
-def instruction(pmap, ward: Ward, content: Any) -> str | None:
-    """The system line asking the model to copy placeholders, or None."""
-    if pmap is None or not len(pmap) or not getattr(ward, "placeholder_instruction", True):
-        return None
-    names = ph.placeholders_in(content)
-    return ph.instruction_for(names) if names else None
+class Requests:
+    """The requests of model objects that are on their way.
+
+    The methods of a framework's class call each other. What one hands to the
+    next is redacted by then, and goes on as it is. An application can ask the
+    same object in between, from a callback or a tool: that is a request of its
+    own."""
+
+    def __init__(self, name: str) -> None:
+        self._open: contextvars.ContextVar[tuple] = contextvars.ContextVar(name, default=())
+
+    @contextlib.contextmanager
+    def add(self, request: Any) -> Iterator[None]:
+        """``request`` has the model object (``llm``) and the map (``pmap``)."""
+        token = self._open.set((*self._open.get(), request))
+        try:
+            yield
+        finally:
+            self._open.reset(token)
+
+    def on_the_way(self) -> tuple:
+        return self._open.get()
+
+    def has(self, llm: Any, messages: Any) -> bool:
+        """Is this a part of one? ``messages``: as plain data."""
+        pmap = next((r.pmap for r in reversed(self._open.get()) if r.llm is llm), self)
+        return pmap is not self and not detect_mapping([messages]) and not (
+            pmap is not None and has_known(messages, pmap))
 
 
 _CLASSES: dict[tuple, type] = {}

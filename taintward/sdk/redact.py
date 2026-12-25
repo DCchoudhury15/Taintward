@@ -40,7 +40,6 @@ once per process and a warning is logged: tokens then differ after a restart.
 
 from __future__ import annotations
 
-import bisect
 import enum
 import logging
 import os
@@ -53,7 +52,7 @@ from collections.abc import Mapping  # not typing.Mapping: isinstance on that is
 from types import FrameType
 
 from taintward.core.doe import Sensitivity
-from taintward.sdk import _jsondoc, _walk
+from taintward.sdk import _escapes, _jsondoc, _walk
 from taintward.sdk.destinations import DEST_INTERNAL, DEST_LLM
 from taintward.sdk.ff1 import FF1
 from taintward.sdk.keys import KeyConfigError, key_id_for, kms_only, load_keys
@@ -233,7 +232,8 @@ class Redactor:
         return self._vault
 
     def _tweak_for(self, radix: int, layout: str) -> bytes:
-        return b"|".join([_TWEAK_DOMAIN, self.tweak, str(radix).encode(), layout.encode()])
+        return b"|".join([_TWEAK_DOMAIN, self.tweak, str(radix).encode(),
+                          layout.encode("utf-8", "surrogatepass")])
 
     def _fpe_encrypt(self, s: str) -> str | None:
         """Format-preserving encrypt: alphabet chars -> same-length token chars,
@@ -331,36 +331,39 @@ class Redactor:
         # longer, already-kept span.
         sens.sort(key=lambda x: (x.start, -(x.end - x.start),
                                  x.sensitivity != Sensitivity.SECRET,
-                                 -float(getattr(x, "score", 0.0) or 0.0)))
-        # [start, end, detection]. A span that starts inside the previous one
-        # is dropped when it also ends inside it. When it reaches past its
-        # end, the two are redacted as one value, so no part of either stays.
+                                 -float(getattr(x, "score", 0.0) or 0.0), getattr(x, "level", 0)))
+        # [start, end, detection, level]. A span that starts inside the
+        # previous one is dropped when it also ends inside it. When it reaches
+        # past its end, the two are redacted as one value, so no part of
+        # either stays.
         kept: list[list] = []
         for d in sens:
             if kept and d.start < kept[-1][1]:
                 if d.end > kept[-1][1]:
                     kept[-1][1] = d.end
+                    kept[-1][3] = max(kept[-1][3], getattr(d, "level", 0))
                     if (d.sensitivity == Sensitivity.SECRET
                             and kept[-1][2].sensitivity != Sensitivity.SECRET):
                         kept[-1][2] = d
                 continue
-            kept.append([d.start, d.end, d])
-        if "\\" in text and text.lstrip()[:1] in ("{", "["):
+            kept.append([d.start, d.end, d, getattr(d, "level", 0)])
+        if "\\" in text:
             kept = _whole_escapes(text, kept)
-        places = [(a, b) for a, b, _ in kept]
-        bare = _jsondoc.bare_numbers(text, places)
-        real = (_jsondoc.real_values(text, places)
-                if placeholders is not None and destination == DEST_LLM else {})
+        bare = _jsondoc.bare_numbers(text, [(a, b) for a, b, _, _ in kept])
+        # The values themselves, where the text has them with escapes.
+        real = (_escapes.real_values(text, [(a, b, level) for a, b, _, level in kept])
+                if placeholders is not None and destination == DEST_LLM
+                or destination in _REVERSIBLE_SINKS else {})
         # Replacements are worked out from the last span to the first, as
         # always (placeholders are numbered in that order), then put together
         # in one pass: replacing span by span copied the whole text each time.
         done: list[tuple[int, int, str]] = []
-        for start, end, d in reversed(kept):
-            original = text[start:end]
+        for start, end, d, _ in reversed(kept):
+            decoded = real.get((start, end))
+            original = text[start:end] if decoded is None else decoded[0]
             if placeholders is not None and destination == DEST_LLM:
                 redacted = placeholders.placeholder_for(
-                    real.get((start, end), original), getattr(d, "entity_type", None),
-                    d.sensitivity)
+                    original, getattr(d, "entity_type", None), d.sensitivity)
             elif getattr(d, "entity_type", None) in (_OVERSIZE, _UNSCANNED):
                 # not scanned (too large, gap G10, or a recognizer raised on
                 # it): masked, never FF1 over the whole value
@@ -368,6 +371,8 @@ class Redactor:
             else:
                 redacted = self.redact_value(original, d.sensitivity, destination,
                                              subject=subject)
+                if decoded is not None:
+                    redacted = _escapes.write(text, decoded, redacted)
             if bare and (start, end) in bare and not _jsondoc.is_number(redacted):
                 redacted = _jsondoc.quoted(redacted, bare[start, end])  # {"ssn": "[PII]"}
             done.append((start, end, redacted))
@@ -417,26 +422,22 @@ class Redactor:
 _DEFAULT: Redactor | None = None
 
 
-# A surrogate pair ("\\ud83d\\ude00", one emoji) is one escape.
-_JSON_ESCAPE = re.compile(
-    r"\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\(?:u[0-9a-fA-F]{4}|.)", re.S)
-
-
 def _whole_escapes(text: str, kept: list[list]) -> list[list]:
-    """Widen spans of a JSON document so none cuts an escape ("\\n",
-    "\\u00e9") in two. A span ending inside one left a backslash in the value;
-    one starting inside one left "\\<SSN_1>", which is not valid JSON."""
-    esc = [(m.start(), m.end()) for m in _JSON_ESCAPE.finditer(text)]
-    starts = [a for a, _ in esc]
+    """Widen spans that would cut an escape of a string ("\\n", "\\u00e9") in
+    two. A span ending inside one left a backslash in the value; one starting
+    inside one left "\\<SSN_1>", which is not valid JSON."""
+    changed = False
     for span in kept:
-        for i in (0, 1):
-            j = bisect.bisect_left(starts, span[i]) - 1
-            if j >= 0 and esc[j][0] < span[i] < esc[j][1]:
-                span[i] = esc[j][0] if i == 0 else esc[j][1]
+        wide = _escapes.around(text, span[0], span[1])
+        if wide != (span[0], span[1]):
+            span[:2], changed = wide, True
+    if not changed:
+        return kept
     merged: list[list] = []
     for span in kept:  # still sorted by start
         if merged and span[0] < merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], span[1])
+            merged[-1][3] = max(merged[-1][3], span[3])
             if (span[2].sensitivity == Sensitivity.SECRET
                     and merged[-1][2].sensitivity != Sensitivity.SECRET):
                 merged[-1][2] = span[2]
@@ -464,17 +465,33 @@ def redact_text(text, detections, destination, *, subject=None, placeholders=Non
 
 
 def _known_spans(text: str, placeholders) -> list:
-    """Where ``text`` holds values the map already knows. In a JSON document
-    a value can be written with escapes (``json.dumps`` writes "José" as
-    "Jos\\u00e9"), so values with an escape are looked up decoded too."""
+    """Where ``text`` holds values the map already knows. A value can be
+    written with escapes (``json.dumps`` writes "José" as "Jos\\u00e9"), so the
+    strings of a JSON document and the text around escapes (see _escapes) are
+    looked at decoded, too."""
+    if not placeholders.knows_any():
+        return []
     spans = list(placeholders.find_known(text))
-    if "\\" in text and _jsondoc.looks_like(text):
-        for part in _jsondoc.parts(text, "", False) or ():
-            if part[3] is not None:
-                for s in placeholders.find_known(part[0]):
-                    s.start, s.end = _jsondoc.span(part, s.start, s.end)
-                    spans.append(s)
+    doc = _jsondoc.parts(text, "", False) if _jsondoc.looks_like(text) else None
+    if "\\" in text:
+        # "row\\tom" does not hold "tom"
+        spans = [s for s in spans if _escapes.around(text, s.start, s.end) == (s.start, s.end)]
+    for part in doc or ((text, "", 0, None),):
+        if part[3] is not None:
+            for s in placeholders.find_known(part[0]):
+                s.start, s.end = _jsondoc.span(part, s.start, s.end)
+                spans.append(s)
+        for reading in _escapes.readings(part[0]):
+            for s in placeholders.find_known(reading.text):
+                s.start, s.end = _jsondoc.span(part, reading.place(s.start), reading.place(s.end))
+                s.level = reading.level
+                spans.append(s)
     return spans
+
+
+def has_known(value, placeholders) -> bool:
+    """Is one of the values that the map knows in the texts of ``value``?"""
+    return any(_known_spans(text, placeholders) for text in _walk.texts(value))
 
 
 def _is_key_to_scan(k) -> bool:
@@ -557,6 +574,8 @@ def redact_payload(value, destination: str, redactor: "Redactor | None" = None, 
       checked in their ``str`` form; a sensitive one is replaced by the
       redacted string (a mask, or a token for ``internal``). None and
       booleans are kept. An Enum member is checked by its value.
+    * The items of a generator are read, and an iterator over the redacted
+      ones takes its place.
     * A payload that contains itself, or is nested too deep to walk, raises
       ``ValueError``; it is never passed on unchecked.
     * Outside a ``detection_scope`` the whole payload is detected first in
@@ -570,9 +589,13 @@ def redact_payload(value, destination: str, redactor: "Redactor | None" = None, 
     from taintward.sdk import detect as _detect
 
     r = redactor or get_redactor()
-    if placeholders is not None and destination == DEST_LLM:
-        placeholders.reserve(value)  # before any value gets a name
     try:
+        read = _walk.read_items(value)
+        if read is not value:
+            return _walk.give_items(redact_payload(
+                read, destination, r, subject=subject, placeholders=placeholders))
+        if placeholders is not None and destination == DEST_LLM:
+            placeholders.reserve(value)  # before any value gets a name
         if ((isinstance(value, Mapping) or _walk.is_collection(value))
                 and not _detect.in_detection_scope()):
             with _detect.detection_scope():

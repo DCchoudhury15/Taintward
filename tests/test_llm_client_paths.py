@@ -17,6 +17,7 @@ import importlib
 import importlib.util
 import json
 import logging
+import re
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -218,6 +219,20 @@ def test_an_opaque_user_id_is_left_alone(ward):
 
 
 @needs_openai
+@pytest.mark.parametrize("given", [{"prompt_cache_key": f"{EMAIL}/chat"},
+                                   {"extra_body": {"prompt_cache_key": f"{EMAIL}/chat"}}])
+@pytest.mark.parametrize("api", ["chat", "responses"])
+def test_the_key_of_the_prompt_cache_is_redacted(ward, api, given):
+    sent: list = []
+    client = _client("openai", sent, ward)
+    if api == "chat":
+        client.chat.completions.create(model="m", messages=[{"role": "user", "content": "hi"}], **given)
+    else:
+        client.responses.create(model="m", input="hi", **given)
+    assert json.loads(_last(sent))["prompt_cache_key"] == "<EMAIL_1>/chat"
+
+
+@needs_openai
 def test_openai_responses_prompt_variables_are_redacted(ward):
     sent: list = []
     client = _client("openai", sent, ward)
@@ -338,6 +353,17 @@ def test_openai_batch_file_is_masked_in_every_file_form(ward, caplog, tmp_path):
 
 
 @needs_openai
+def test_openai_batch_file_with_half_an_emoji(ward):
+    """JSON can carry half an emoji as an escape; it stays one."""
+    line = {"custom_id": "c1", "method": "POST", "url": "/v1/chat/completions",
+            "body": {"model": "m", "messages": [{"role": "user", "content": f"ssn {SSN} \ud83d café"}]}}
+    sent: list = []
+    _client("openai", sent, ward).files.create(file=(json.dumps(line) + "\n").encode(), purpose="batch")
+    [got] = _batch_lines(sent)
+    assert got["body"]["messages"][0]["content"] == "ssn [PII] \ud83d café"
+
+
+@needs_openai
 def test_openai_async_batch_file_is_masked(ward):
     import asyncio
 
@@ -371,6 +397,7 @@ def test_openai_file_for_another_purpose_is_passed_through(ward):
     b'{"custom_id": "x", "url": "/v1/chat/completions", "body": {"messages": []}}\nnot json 234-12-1234\n',
     b'{"custom_id": "x", "url": "/v1/chat/completions"}\n',
     b"\xff\xfe 234-12-1234",
+    pytest.param(b'{"a":' * 100_000, id="nested too deeply"),
 ])
 def test_openai_batch_file_it_cannot_read_is_not_sent(ward, bad):
     from taintward.sdk.integrations.llm_clients import BatchFileError
@@ -403,13 +430,88 @@ def test_record_with_its_own_role_or_type_is_data():
     assert out["content"][2] == {"type": "text", "text": "ssn <SSN_1>"}
 
 
+# Text that only the provider can read. Detection finds something in about one
+# of a hundred long ones by chance, and the provider refuses a changed one.
+SEALED = f"gAAAAAB/{SSN}/Zk9Q=="
+
+
+@needs_openai
+def test_openai_encrypted_fields_go_back_as_they_came(ward):
+    from taintward.sdk.redact import redact_payload
+    assert redact_payload(SEALED, "llm") != SEALED
+    sent: list = []
+    client = _client("openai", sent, ward)
+    client.responses.create(model="m", input=[
+        *ASK,
+        {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": SEALED},
+        {"type": "compaction", "id": "c_1", "encrypted_content": SEALED},
+        {"type": "program", "id": "p_1", "call_id": "c", "code": f"f('{SSN}')",
+         "fingerprint": SEALED}])
+    ask, reasoning, compaction, program = json.loads(_last(sent))["input"][-4:]
+    assert SSN not in json.dumps(ask)
+    assert reasoning["encrypted_content"] == compaction["encrypted_content"] == SEALED
+    # Nobody here knows who <SSN_1> is in that summary: another number.
+    assert program["fingerprint"] == SEALED and re.fullmatch(r"f\('<SSN_\d{6}>'\)", program["code"])
+    # Gemini's OpenAI API signs its tool calls
+    call = {"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{}"},
+            "extra_content": {"google": {"thought_signature": SEALED}}}
+    client.chat.completions.create(model="m", messages=[
+        *ASK, {"role": "assistant", "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "c1", "content": "ok"}])
+    messages = json.loads(_last(sent))["messages"]
+    assert [m["tool_calls"] for m in messages if "tool_calls" in m] == [[call]]
+
+
+@needs_anthropic
+def test_anthropic_encrypted_fields_go_back_as_they_came(ward):
+    sent: list = []
+    client = _client("anthropic", sent, ward)
+    blocks = [
+        {"type": "web_search_tool_result", "tool_use_id": "s1", "content": [
+            {"type": "web_search_result", "url": "https://ok.example/", "title": f"about {SSN}",
+             "encrypted_content": SEALED}]},
+        {"type": "advisor_tool_result", "tool_use_id": "s3", "content": {
+            "type": "advisor_redacted_result", "encrypted_content": SEALED}},
+        {"type": "code_execution_tool_result", "tool_use_id": "s2", "content": {
+            "type": "encrypted_code_execution_result", "encrypted_stdout": SEALED,
+            "stderr": f"no row {SSN}", "return_code": 1, "content": []}},
+        {"type": "text", "text": "found", "citations": [
+            {"type": "web_search_result_location", "url": "https://ok.example/", "title": None,
+             "cited_text": f"it is {SSN}", "encrypted_index": SEALED}]}]
+    client.messages.create(model="m", max_tokens=9, messages=[
+        *ASK, {"role": "assistant", "content": blocks}, *ASK])
+    text = _last(sent)
+    search, advisor, code, answer = json.loads(text)["messages"][1]["content"]
+    assert search["content"][0]["encrypted_content"] == SEALED
+    assert advisor["content"]["encrypted_content"] == SEALED
+    assert code["content"]["encrypted_stdout"] == SEALED
+    assert answer["citations"][0]["encrypted_index"] == SEALED
+    assert text.replace(SEALED, "").count(SSN) == 0  # the readable fields are redacted
+
+
+def test_an_encrypted_field_in_tool_data_is_data():
+    from taintward.sdk.integrations._payload import redact_structure
+    from taintward.sdk.placeholders import PlaceholderMap
+
+    fields = {"encrypted_content": SSN, "thought_signature": SSN, "encrypted_stdout": SSN}
+    out = redact_structure([
+        {"type": "tool_use", "id": "t1", "name": "f", "input": fields},
+        {"type": "tool_use", "id": "t2", "name": "f",
+         "input": {"type": "web_search_result", "encrypted_content": SSN}},
+        {"type": "tool_result", "tool_use_id": "t1", "content": [
+            fields, {"type": "program", "name": SSN, "id": SSN}]},
+        {"type": "tool_result", "tool_use_id": "t2", "content": {"type": "row", **fields}},
+        {"encrypted_content": [SSN]}], "llm", PlaceholderMap())
+    assert SSN not in json.dumps(out)
+
+
 def test_part_lists_are_the_same_in_python_and_typescript():
     import pathlib
     import re
 
     from taintward.sdk.integrations._payload import PART_ROLES, PART_TYPES
 
-    ts = (pathlib.Path(__file__).parent.parent / "packages/taintward-js/src/clients.ts").read_text()
+    ts = (pathlib.Path(__file__).parent.parent / "packages/taintward-js/src/structure.ts").read_text()
     for name, values in (("PART_ROLES", PART_ROLES), ("PART_TYPES", PART_TYPES)):
         body = re.search(rf"const {name} = new Set\(\[(.*?)\]\);", ts, re.S)
         assert body, name

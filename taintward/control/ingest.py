@@ -79,7 +79,7 @@ def decode(body: bytes, content_type: str, content_encoding: str, limit: int) ->
     if ctype in JSON_TYPES:
         try:
             doc = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+        except (ValueError, RecursionError):  # RecursionError: nested too deeply
             raise IngestError(400, "body is not valid JSON") from None
         if not isinstance(doc, dict):
             raise IngestError(400, "body must be an OTLP traces object")

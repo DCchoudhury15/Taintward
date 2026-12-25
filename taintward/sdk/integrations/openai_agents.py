@@ -41,7 +41,7 @@ def _make_invoker(original, name: str, policy, ward: Ward):
         redact = payload_redactor(pmap)
         try:
             parsed = json.loads(input) if input else {}
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             parsed = None
         if isinstance(parsed, dict):
             if pmap is not None:

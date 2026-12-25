@@ -168,9 +168,10 @@ def configure_tracing(
 
 
 def _mask_str(text: str | None) -> str:
+    """``text`` as a span may hold it."""
     if text is None:
         return "[REDACTED]"  # cannot be checked, so it cannot be stored
-    return _detect.mask_text(text, _detect.detect_text(text))
+    return _walk.utf8(_detect.mask_text(text, _detect.detect_text(text)))
 
 
 def _json_default(obj: Any) -> str:
@@ -182,7 +183,7 @@ def _json_default(obj: Any) -> str:
 def _jsonable(obj: Any) -> str:
     """Best-effort JSON serialization for span attributes."""
     try:
-        return json.dumps(obj, default=_json_default, ensure_ascii=False)
+        return _walk.utf8(json.dumps(obj, default=_json_default, ensure_ascii=False))
     except Exception:
         return _mask_str(_detect.safe_str(obj))
 
@@ -276,6 +277,7 @@ class GuardedCall:
         self.args: list = []
         self.kwargs: dict = {}
         self.span: Any = None  # the OTel span, set by __enter__
+        self.history: Any = None  # an LLM request's messages, see integrations/_history.py
         self.merged_in: tnt.TaintLabel | None = None
         self.merged_out: tnt.TaintLabel | None = None
         self._cm: Any = None
@@ -288,6 +290,8 @@ class GuardedCall:
         self._memo: dict = {}
         # Set by prepare(): what the input holds and the span's copy of it.
         self._prepared = False
+        self._read = self._iterators = False  # see _read_items
+        self._changed = False  # did the gate change what the sink receives?
         self._input_label: tnt.TaintLabel | None = None
         self._view_json: str = ""
 
@@ -311,6 +315,18 @@ class GuardedCall:
                 f"sensitive-data detection is degraded ({_detect.health()['mode']}) "
                 "and TAINTWARD_FAIL_CLOSED is on")
 
+    def _read_items(self) -> None:
+        """Read the generators in the input, in the caller's own thread."""
+        if self._read:
+            return
+        self._read = True
+        try:
+            args, kwargs = _walk.read_items(self._raw_args), _walk.read_items(self._raw_kwargs)
+        except RecursionError:  # it contains itself: refused when it is redacted
+            return
+        self._iterators = args is not self._raw_args or kwargs is not self._raw_kwargs
+        self._raw_args, self._raw_kwargs = args, kwargs
+
     def prepare(self) -> None:
         """Detect taint in the input and redact it for the destination.
 
@@ -322,6 +338,7 @@ class GuardedCall:
         if self._prepared:
             return
         self._refuse_if_degraded()
+        self._read_items()
         # Field-level taint on the input, computed from the ORIGINAL input so
         # the label reflects what was actually requested. Keyword names are
         # kept so they count as context (a kwarg ``ssn="536228491"``).
@@ -359,12 +376,19 @@ class GuardedCall:
             if DRY_RUN and MASK_IN_PROCESS:
                 view = mask_value(view)  # the sink gets raw values, the span never
         self._view_json = _jsonable(view)
+        try:
+            self._changed = bool(self.args != self._raw_args or self.kwargs != self._raw_kwargs)
+        except Exception:
+            self._changed = True
+        if self._iterators:  # the sink expects them
+            self.args, self.kwargs = _walk.give_items(self.args), _walk.give_items(self.kwargs)
         self._prepared = True
 
     async def prepare_async(self) -> None:
         """``prepare`` for an async caller: a big input is detected in a
         worker thread, so one large payload does not stop the event loop."""
         if not self._prepared:
+            self._read_items()
             await _off_loop(self.prepare, [self._raw_args, self._raw_kwargs])
 
     def __enter__(self) -> "GuardedCall":
@@ -409,12 +433,7 @@ class GuardedCall:
             span.set_attribute(ATTR_TaintSource, merged_in.source_span_id)
         span.set_attribute(ATTR_DEST, self.destination)
         span.set_attribute(ATTR_JURISDICTION, self.jurisdiction)
-        # True when the gate changed what the sink receives.
-        try:
-            changed = bool(self.args != self._raw_args or self.kwargs != self._raw_kwargs)
-        except Exception:
-            changed = True
-        span.set_attribute(ATTR_REDACTED, changed)
+        span.set_attribute(ATTR_REDACTED, self._changed)
         if DRY_RUN:
             span.set_attribute("taintward.dry_run", True)
         self._parent = _CURRENT_CALL.get()

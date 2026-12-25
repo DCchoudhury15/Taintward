@@ -489,6 +489,33 @@ def test_session_store_down_fails_closed():
     assert hr_server.OUTBOX == []
 
 
+def test_a_body_that_cannot_be_parsed_opens_no_session():
+    import anyio
+
+    from taintward.gateway.http import GatewayHTTPApp
+    from taintward.gateway.session_store import MemorySessionStore
+
+    async def inner(scope, receive, send):  # the MCP app must not be reached
+        raise AssertionError("request reached the MCP app")
+
+    async def go(body):
+        sent = []
+
+        async def send(message):
+            sent.append(message)
+
+        async def receive():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        app = GatewayHTTPApp(inner, MemorySessionStore(), client_tokens={"tok": "alice"})
+        await app({"type": "http", "path": "/mcp", "method": "POST",
+                   "headers": [(b"authorization", b"Bearer tok")]}, receive, send)
+        return sent[0]["status"]
+
+    for body in (b"", b"{", b"[1]", b"[" * 100_000):
+        assert anyio.run(go, body) == 400, body[:9]
+
+
 def test_a_request_cannot_name_a_clients_taint_row_as_its_session():
     """The taint kept per client (gap G4) lives in the session store under
     ``client:<name>``. A request that sends that as its Mcp-Session-Id must

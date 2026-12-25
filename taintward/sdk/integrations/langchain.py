@@ -13,21 +13,25 @@ call we must sit in the call path.
 How: the copy keeps every field of the original (name, description, args
 schema, ``return_direct``, ``response_format``, callbacks, ...) and its class
 becomes a small subclass of the original class that overrides only the entry
-points (``run`` / ``arun`` for tools, ``invoke`` / ``ainvoke`` and
-``_convert_input`` for chat models). So ``isinstance`` checks, LangGraph's
+points (``run`` / ``arun`` for tools, ``invoke``, ``stream``, ``generate``, their
+async versions and token counting for chat models). So ``isinstance`` checks, LangGraph's
 ``ToolNode`` and ``bind_tools`` keep working, and the original object is not
 modified.
 
 Placeholders (on by default): the model gets ``<PERSON_1>`` style
 placeholders instead of masks, and the ``AIMessage`` it returns from
-``invoke`` / ``ainvoke`` (text, ``tool_calls`` args, ``additional_kwargs``) is
-restored to the real values. ``stream`` / ``astream`` hand out restored
-copies of the chunks: text (also content blocks), tool call chunk arguments
-and ``additional_kwargs`` tool calls. A placeholder split across chunks is
-restored whole; text held back for that is added to the last chunk. A wrapped tool restores any placeholder still in
-its input from the run's map, then the normal destination gate runs on the
-real values (internal: reversible token, external/log/rag: mask, ``allow``
-arguments: real value).
+``invoke`` / ``ainvoke`` (text, ``tool_calls`` args, ``additional_kwargs`` with
+the object of a structured answer) is restored to the real values, and so are
+the messages in the result of ``generate`` / ``agenerate``. ``stream`` /
+``astream`` hand out restored copies of the chunks: text (also content blocks),
+tool call chunk arguments and ``additional_kwargs`` tool calls. A placeholder
+split across chunks is restored whole; text held back for that is added to the
+last chunk. LangChain's callbacks and its cache get the placeholders. Text in
+the settings of the model object or of a call (``user``, ``model_kwargs``,
+``extra_body``, ..., see ``_settings.py``) is redacted too. A wrapped
+tool restores any placeholder still in its input from the run's map, then the
+normal destination gate runs on the real values (internal: reversible token,
+external/log/rag: mask, ``allow`` arguments: real value).
 
 Embeddings and vector stores (destination ``rag``, masks, see ``_embed.py``):
 ``protect_embeddings`` returns a protected copy of an ``Embeddings`` model
@@ -41,30 +45,42 @@ are embedded.
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
-from typing import Any, ClassVar, Iterable, Mapping
+from typing import Any, ClassVar, Iterable, Iterator, Mapping
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessageChunk, BaseMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+)
+from langchain_core.messages.ai import add_ai_message_chunks
+from langchain_core.outputs import LLMResult
 from langchain_core.prompt_values import ChatPromptValue
 from langchain_core.tools import BaseTool
-from opentelemetry import trace
 
 from taintward.sdk import placeholders as ph
 from taintward.sdk.destinations import DEST_LLM
 from taintward.sdk.instrumentation import GuardedCall
 from taintward.sdk.integrations import ToolPolicy, Ward, _resolve
+from taintward.sdk.integrations import _history as hist
+from taintward.sdk.integrations._common import COUNT, llm_call
 from taintward.sdk.integrations._payload import (
     allow_masked_view,
     payload_redactor,
     redact_structure,
 )
 from taintward.sdk.integrations._payload import plain_view as _plain_view
+from taintward.sdk.integrations._settings import Settings
 from taintward.sdk.integrations._stream import (
     Guard,
     Pieces,
     StreamCall,
     async_items,
+    clone,
     sync_items,
 )
 from taintward.sdk.redact import redact_payload
@@ -188,23 +204,57 @@ def wrap_tools(tools: Iterable[BaseTool], mapping: Mapping[str, Any] | None = No
 # ---------------------------------------------------------------------------
 
 
+def _parts(msg: Any) -> list:
+    """The content blocks of an answer as dicts. The arguments of a call are
+    in ``tool_calls`` too (provider packages send those): here as ``args``."""
+    if not isinstance(msg, AIMessage) or not isinstance(msg.content, list):
+        return []
+    args = {tc["id"]: tc["args"] for tc in msg.tool_calls if tc.get("id")}
+    blocks: list[dict] = [{"type": "text", "text": b} if isinstance(b, str) else b for b in msg.content]
+    return [{**b, "args": args[b["id"]]} if b.get("id") in args else b for b in blocks]
+
+
+def _items(messages: Iterable[BaseMessage]) -> Iterator[dict]:
+    """The content blocks. LangChain can keep one of the provider, or some of
+    its fields, inside another."""
+    for msg in messages:
+        for block in [*(msg.content if isinstance(msg.content, list) else ()), msg.additional_kwargs.get("reasoning")]:
+            if isinstance(block, dict):
+                yield block
+                yield from (inner for k in ("extras", "value") if isinstance(inner := block.get(k), dict))
+
+
+def _redact_blocks(blocks: list, destination: str, placeholders, own: hist.Own) -> list:
+    rest = [b if i not in own else "" if isinstance(b, str) else hist.without(b, own[i])
+            for i, b in enumerate(blocks)]
+    out = redact_structure(rest, destination, placeholders)
+    for i, fields in own.items():
+        out[i] = fields["text"] if isinstance(blocks[i], str) else {
+            **out[i], **{k: v for k, v in fields.items() if k in blocks[i]}}
+    return out
+
+
 def redact_message(msg: BaseMessage, destination: str = DEST_LLM, *,
-                   placeholders=None) -> BaseMessage:
+                   placeholders=None, own: hist.Own | None = None) -> BaseMessage:
     """A copy of ``msg`` with user content, tool call args and extra kwargs
-    redacted for ``destination`` (``placeholders``: see ``taintward.sdk.placeholders``)."""
+    redacted for ``destination`` (``placeholders``: see ``taintward.sdk.placeholders``).
+    ``own``: content blocks that go back as the model wrote them (see ``_history``)."""
+    own = own or {}
     update: dict[str, Any] = {}
     content = msg.content
     if isinstance(content, str):
         new = redact_payload(content, destination, placeholders=placeholders)
     else:
-        new = redact_structure(content, destination, placeholders)
+        new = _redact_blocks(content, destination, placeholders, own)
     if new != content:
         update["content"] = new
     tool_calls = getattr(msg, "tool_calls", None)
     if tool_calls:
+        blocks: Any = content
+        written = {blocks[i]["id"]: fields["args"] for i, fields in own.items() if "args" in fields}
         update["tool_calls"] = [
-            {**tc, "args": redact_payload(tc.get("args", {}), destination,
-                                          placeholders=placeholders)}
+            {**tc, "args": written[tc["id"]] if tc.get("id") in written else redact_payload(
+                tc.get("args", {}), destination, placeholders=placeholders)}
             for tc in tool_calls
         ]
     invalid = getattr(msg, "invalid_tool_calls", None)
@@ -217,10 +267,18 @@ def redact_message(msg: BaseMessage, destination: str = DEST_LLM, *,
     return msg.model_copy(update=update) if update else msg
 
 
+def _restore_extra(extra: dict, placeholders) -> dict:
+    """``additional_kwargs``. ``parsed``: the object of a structured answer."""
+    new = placeholders.restore(extra)
+    if extra.get("parsed") is not None:
+        new["parsed"] = placeholders.restore_inplace(clone(extra["parsed"]))
+    return new
+
+
 def restore_message(msg: Any, placeholders) -> Any:
     """A copy of a model's message with placeholders swapped back to the real
     values (text, tool call args, invalid tool calls, extra kwargs)."""
-    if placeholders is None or not len(placeholders) or not isinstance(msg, BaseMessage):
+    if placeholders is None or not placeholders.can_restore() or not isinstance(msg, BaseMessage):
         return msg
     update: dict[str, Any] = {}
     content = placeholders.restore(msg.content)
@@ -233,7 +291,7 @@ def restore_message(msg: Any, placeholders) -> Any:
             if new != value:
                 update[field] = new
     if msg.additional_kwargs:
-        new = placeholders.restore(msg.additional_kwargs)
+        new = _restore_extra(msg.additional_kwargs, placeholders)
         if new != msg.additional_kwargs:
             update["additional_kwargs"] = new
     return msg.model_copy(update=update) if update else msg
@@ -247,10 +305,24 @@ def _message_view(msg: BaseMessage) -> dict:
     return view
 
 
-def _messages_redactor(placeholders):
-    def redact(messages: list[BaseMessage], destination: str) -> list[BaseMessage]:
-        return [redact_message(m, destination, placeholders=placeholders) for m in messages]
-    return redact
+def _data(msg: BaseMessage, parts: list) -> dict:
+    """What ``redact_message`` reads, as plain data without ``parts``."""
+    ids = {p.get("id") for p in parts if "args" in p}
+    return {"role": msg.type, "content": None if parts else msg.content,
+            "tool_calls": [tc for tc in getattr(msg, "tool_calls", None) or [] if tc.get("id") not in ids],
+            "invalid_tool_calls": getattr(msg, "invalid_tool_calls", None) or [],
+            "additional_kwargs": msg.additional_kwargs}
+
+
+def _turn(msg: BaseMessage, destination: str) -> hist.Turn:
+    parts = _parts(msg)
+    answer = isinstance(msg, AIMessage)
+    return hist.Turn(
+        _data(msg, parts),
+        lambda placeholders, own: redact_message(msg, destination, placeholders=placeholders, own=own),
+        parts, answer=answer, closed=answer and hist.results_alone(parts),
+        note=not isinstance(msg, SystemMessage), view=lambda sent: _data(sent, []),
+        results=msg.type in ("tool", "function") or not answer and hist.has_results(msg))
 
 
 def _model_name(model: BaseChatModel) -> str:
@@ -264,44 +336,68 @@ def _model_name(model: BaseChatModel) -> str:
         return type(model).__name__
 
 
-# Set while our invoke() is running, so the inner _convert_input() call does
-# not redact (and open a span) a second time.
-_IN_GUARDED_INVOKE: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "taintward_lc_guarded_invoke", default=False
-)
+# The messages of the request that is on its way, a list of them for each
+# answer. LangChain's methods call each other: one that gets these messages
+# passes them on. Others are a request of their own, from a callback for example.
+_SENDING: contextvars.ContextVar[list | None] = contextvars.ContextVar("taintward_lc_sending", default=None)
+# Set while tokens are counted.
+_COUNTING: contextvars.ContextVar[bool] = contextvars.ContextVar("taintward_lc_counting", default=False)
 
 
-def _llm_call(model: BaseChatModel, messages: list[BaseMessage], ward: Ward,
-              placeholders=None) -> GuardedCall:
+@contextlib.contextmanager
+def _sending(lists: list) -> Iterator[None]:
+    token = _SENDING.set(lists)
+    try:
+        yield
+    finally:
+        _SENDING.reset(token)
+
+
+def _is_sent(lists: list) -> bool:
+    return lists == _SENDING.get()
+
+
+def _settings(model: BaseChatModel, kwargs: Mapping[str, Any]) -> Settings:
+    # LangChain keeps the metadata for its own callbacks.
+    return Settings(model, {k: v for k, v in kwargs.items() if k != "metadata"}, but=("metadata",))
+
+
+def _last_id(messages: list[BaseMessage]) -> str | None:
+    ids = (m.response_metadata.get("id") for m in reversed(messages) if isinstance(m, AIMessage))
+    return next(filter(None, ids), None)
+
+
+def _llm_call(settings: Settings, messages: list[BaseMessage], ward: Ward, *, counts: bool = False) -> GuardedCall:
+    """The gate for one request. ``counts``: its tokens are only counted."""
+    model = settings.llm
     name = _model_name(model)
-    return GuardedCall(
-        f"chat {name}",
-        destination=DEST_LLM,
-        jurisdiction=ward.llm_jurisdiction,
-        tracer=ward.tracer,
-        kwargs={"messages": messages},
-        redact=_messages_redactor(placeholders),
-        input_attr="gen_ai.input.messages",
-        output_attr="gen_ai.output.messages",
-        input_view=lambda _a, kw: [_message_view(m) for m in kw["messages"]],
-        attributes={
-            "gen_ai.operation.name": "chat",
-            "gen_ai.request.model": name,
-            "taintward.framework": "langchain",
-        },
-        kind=trace.SpanKind.CLIENT,
-    )
+    history = hist.history_for(
+        ward, name, to=model._llm_type, settings=settings.fields(), parts=_items(messages),
+        seen=_last_id(messages) if getattr(model, "use_previous_response_id", False) else None, counts=counts)
+
+    request = hist.Request({**settings.texts, "messages": [_turn(m, DEST_LLM) for m in messages]}, history)
+
+    def view(sent: dict) -> Any:
+        shown = request.view(sent)
+        shown["messages"] = [_message_view(m) for m in shown["messages"]]
+        return shown if settings.texts else shown["messages"]
+
+    call = llm_call(ward, name, "langchain", model._llm_type, {**settings.texts, "messages": messages},
+                    history.pmap, redact=request.redact, view=view, operation=COUNT if counts else "chat")
+    call.history = history
+    return call
 
 
-def with_instruction(messages: list[BaseMessage], pmap, ward: Ward) -> list[BaseMessage]:
-    """The redacted messages plus one system line that asks the model to copy
-    the placeholders exactly (``ward.placeholder_instruction``)."""
-    if pmap is None or not len(pmap) or not getattr(ward, "placeholder_instruction", True):
+def with_instruction(messages: list[BaseMessage], history: hist.History,
+                     ward: Ward) -> list[BaseMessage]:
+    """The redacted messages plus one line that asks the model to copy the
+    placeholders exactly (``ward.placeholder_instruction``)."""
+    found = history.line(ward)
+    if found is None:
         return messages
-    names = ph.placeholders_in(messages)
-    if not names:
-        return messages
-    line = ph.instruction_for(names)
+    line, place = found
+    if place is not None:
+        return [*messages[:place + 1], HumanMessage(ph.note_for(line)), *messages[place + 1:]]
     first = messages[0] if messages else None
     if isinstance(first, SystemMessage) and isinstance(first.content, str):
         return [first.model_copy(update={"content": f"{first.content}\n\n{line}"}),
@@ -309,37 +405,61 @@ def with_instruction(messages: list[BaseMessage], pmap, ward: Ward) -> list[Base
     return [SystemMessage(line), *messages]
 
 
-def _send(call: GuardedCall, pmap, ward: Ward) -> list[BaseMessage]:
+def _send(call: GuardedCall, settings: Settings, ward: Ward) -> list[BaseMessage]:
+    settings.apply(call.kwargs)
     messages = call.kwargs["messages"]
-    send = with_instruction(messages, pmap, ward)
+    send = with_instruction(messages, call.history, ward)
     if send is not messages:
         call.span.set_attribute("taintward.placeholders.instruction", True)
     return send
 
 
-def _finish(call: GuardedCall, out: Any, pmap, ward: Ward) -> None:
+def _finish(call: GuardedCall, out: Any, ward: Ward) -> Any:
+    """Record the answer, check it and restore it."""
+    pmap = call.history.pmap
     view = _message_view(out) if isinstance(out, BaseMessage) else out
     call.record_result(out, view=view)  # placeholder version
-    if pmap is not None and len(pmap):
-        ph.check_output(pmap, view, span=call.span,
-                        strict=getattr(ward, "placeholder_strict", False))
+    if pmap is not None and pmap.can_restore():
+        hist.check_answer(pmap, view, span=call.span, strict=getattr(ward, "placeholder_strict", False))
+    return _restore(call.history, out)
+
+
+def _restore(history: hist.History, wrote: Any) -> Any:
+    """The answer for the application. Later requests can go on from it."""
+    gave = restore_message(wrote, history.pmap)
+    if isinstance(wrote, BaseMessage):
+        _remember(history, [wrote], wrote, gave)
+    return gave
+
+
+def _remember(history: hist.History, pieces: list, wrote: Any, gave: Any) -> None:
+    """``pieces``: the chunks of a stream, or the answer."""
+    parts = _parts(wrote)
+    if hist.has_signed(parts):
+        history.remember(parts, _parts(gave))
+    meta = {k: v for piece in pieces for k, v in piece.response_metadata.items()}
+    history.answered(hist.response_id(meta), _items(pieces))
 
 
 # Fields of a content block that hold streamed text, and how to restore them.
-_BLOCK_FIELDS = {"text": "text", "thinking": "text", "reasoning": "text",
+_BLOCK_FIELDS = {"text": "text", "thinking": "exact", "reasoning": "exact",
                  "partial_json": "json", "args": "json"}
 
 
 class _Chunks:
     """Stream handler for ``AIMessageChunk`` objects."""
 
-    def __init__(self, pmap) -> None:
-        self.p = Pieces(pmap)
+    def __init__(self, history: hist.History) -> None:
+        self.history = history
+        self.p = Pieces(history.pmap)
         self.pmap = self.p.pmap
         self.block_types: dict = {}
         self.names: dict = {}
         self.whole: list = []  # full messages (a model that cannot stream)
         self.closed = False
+        # The chunks as the model wrote them, and as the application gets them
+        self.wrote: list[AIMessageChunk] = []
+        self.gave: list[AIMessageChunk] = []
 
     # -- one chunk ------------------------------------------------------------
     def _content(self, content: Any) -> Any:
@@ -415,6 +535,9 @@ class _Chunks:
             if r != rc:
                 new["reasoning_content"] = r
                 changed = True
+        if ak.get("parsed") is not None and self.pmap is not None:
+            new["parsed"] = _restore_extra({"parsed": ak["parsed"]}, self.pmap)["parsed"]
+            changed = True
         return new if changed else ak
 
     # -- held text --------------------------------------------------------------
@@ -447,8 +570,9 @@ class _Chunks:
         if not isinstance(chunk, AIMessageChunk):
             if isinstance(chunk, BaseMessage):
                 self.whole.append(chunk)
-                return [restore_message(chunk, self.pmap)]
+                return [_restore(self.history, chunk)]
             return [chunk]
+        self.wrote.append(chunk)
         content = self._content(chunk.content)
         tool_chunks = self._tool_chunks(chunk.tool_call_chunks)
         ak = self._kwargs(chunk.additional_kwargs)
@@ -457,15 +581,24 @@ class _Chunks:
             self.closed = True
         if (content is chunk.content and tool_chunks is chunk.tool_call_chunks
                 and ak is chunk.additional_kwargs):
-            return [chunk]
-        return [_rebuild_chunk(chunk, content, tool_chunks, ak)]
+            new = chunk
+        else:
+            new = _rebuild_chunk(chunk, content, tool_chunks, ak)
+        self.gave.append(new)
+        return [new]
 
     def end(self) -> list:
-        if not self.p.holding():
-            return []
-        content, tool_chunks, ak = self._add_held("", [], {})
-        return [AIMessageChunk(content=content, tool_call_chunks=tool_chunks,
-                               additional_kwargs=ak)]
+        out = []
+        if self.p.holding():
+            content, tool_chunks, ak = self._add_held("", [], {})
+            out = [AIMessageChunk(content=content, tool_call_chunks=tool_chunks,
+                                  additional_kwargs=ak)]
+        if self.wrote:
+            signed = any(isinstance(c.content, list) and hist.has_signed(c.content) for c in self.wrote)
+            whole = (add_ai_message_chunks(*self.wrote), add_ai_message_chunks(*self.gave, *out)) if signed else (
+                None, None)
+            _remember(self.history, self.wrote, *whole)
+        return out
 
     def view(self) -> Any:
         """The answer as the model wrote it."""
@@ -505,20 +638,62 @@ def _rebuild_chunk(chunk: AIMessageChunk, content: Any, tool_chunks: list,
     return type(chunk)(**data)
 
 
-def _open_stream(model, messages: list[BaseMessage], ward: Ward):
-    """Start one streamed request: the span, the redacted messages, and a
-    context in which the inner stream must run (so the inner
-    ``_convert_input`` / ``invoke`` do not redact a second time)."""
-    pmap = ward.llm_placeholder_map()
-    sc = StreamCall(_llm_call(model, messages, ward, pmap), ward, pmap)
-    call = sc.enter()
+def _open(settings: Settings, messages: list[BaseMessage], ward: Ward) -> tuple[StreamCall, list[BaseMessage]]:
+    """Start one request: its span, with a context of its own, and the
+    redacted messages."""
+    call = _llm_call(settings, messages, ward)
+    sc = StreamCall(call, ward, call.history.pmap)
+    sc.enter()
     try:
-        send = _send(call, pmap, ward)
-        sc.run(_IN_GUARDED_INVOKE.set, True)
+        send = _send(call, settings, ward)
     except BaseException as e:
         sc.end(None, exc=e, check=False)
         raise
-    return sc, ChatPromptValue(messages=send), pmap
+    sc.run(_SENDING.set, [send])
+    return sc, send
+
+
+class _Requests:
+    """The message lists of ``generate``. Each is a request."""
+
+    def __init__(self, settings: Settings, lists: Iterable[list[BaseMessage]], ward: Ward) -> None:
+        self.opened: list[StreamCall] = []
+        self.messages: list[list[BaseMessage]] = []
+        with self._ends_on_error():
+            for messages in lists:
+                sc, send = _open(settings, messages, ward)
+                self.opened.append(sc)
+                self.messages.append(send)
+
+    @contextlib.contextmanager
+    def _ends_on_error(self) -> Iterator[None]:
+        try:
+            yield
+        except BaseException as e:
+            for sc in self.opened:
+                sc.end(None, exc=e, check=False)
+            raise
+
+    @contextlib.contextmanager
+    def sending(self) -> Iterator[list]:
+        with self._ends_on_error(), _sending(self.messages):
+            yield self.messages
+
+    def done(self, out: LLMResult) -> LLMResult:
+        """A restored copy. LangChain's callbacks and its cache have ``out``."""
+        errors, gave = [], []
+        for sc, answers in zip(self.opened, out.generations):
+            errors.append(sc.end([_message_view(answer.message) for answer in answers]))  # type: ignore[union-attr]
+            gave.append([self._restored(answer, sc.call.history) for answer in answers])
+        for error in filter(None, errors):
+            raise error
+        return out.model_copy(update={"generations": gave})
+
+    @staticmethod
+    def _restored(answer: Any, history: hist.History) -> Any:
+        message, pmap = _restore(history, answer.message), history.pmap
+        return answer if message is answer.message else answer.model_copy(
+            update={"message": message, "text": pmap.restore_text(answer.text)})
 
 
 _MODEL_CLASSES: dict[tuple[type, int], type] = {}
@@ -529,75 +704,136 @@ def _protected_model_class(base: type, ward: Ward) -> type:
     if key in _MODEL_CLASSES:
         return _MODEL_CLASSES[key]
 
+    @contextlib.contextmanager
+    def counted(model, messages):
+        token = _COUNTING.set(True)
+        try:
+            with _llm_call(_settings(model, {}), messages, ward, counts=True) as call:
+                yield call.kwargs["messages"]
+        finally:
+            _COUNTING.reset(token)
+
     class Protected(base):  # type: ignore[misc, valid-type]
         __taintward_ward__: ClassVar[Ward] = ward
 
-        def _convert_input(self, input):  # every entry point passes here
-            pv = super()._convert_input(input)
-            if _IN_GUARDED_INVOKE.get():
-                return pv
-            # batch / direct generate and other paths that do not go through
-            # invoke or stream: redact, record a request span.
-            pmap = ward.llm_placeholder_map()
-            with _llm_call(self, pv.to_messages(), ward, pmap) as call:
-                messages = _send(call, pmap, ward)
-            return ChatPromptValue(messages=messages)
+        def _taintward_messages(self, input):
+            return super()._convert_input(input).to_messages()
+
+        def _taintward_send(self, input, kwargs):
+            """The request for a method whose answer keeps the placeholders."""
+            request = _settings(self, kwargs)
+            with _llm_call(request, self._taintward_messages(input), ward) as call:
+                return request, _send(call, request, ward)
+
+        def _convert_input(self, input):  # for a method that is not here
+            prompt = super()._convert_input(input)
+            return prompt if _is_sent([prompt.to_messages()]) else ChatPromptValue(
+                messages=self._taintward_send(prompt, {})[1])
 
         def stream(self, input, config=None, *, stop=None, **kwargs):
-            messages = super()._convert_input(input).to_messages()
-            sc, prompt, pmap = _open_stream(self, messages, ward)
+            request = _settings(self, kwargs)
+            sc, send = _open(request, self._taintward_messages(input), ward)
             try:
-                inner = super().stream(prompt, config, stop=stop, **kwargs)
+                inner = super(Protected, request.llm).stream(
+                    ChatPromptValue(messages=send), config, stop=stop, **request.kwargs)
             except BaseException as e:
                 sc.end(None, exc=e, check=False)
                 raise
-            guard = Guard(sc, _Chunks(pmap))
+            guard = Guard(sc, _Chunks(sc.call.history))
             return sync_items(guard, lambda: sc.run(next, inner),
                               on_close=lambda: sc.run(inner.close))
 
         def astream(self, input, config=None, *, stop=None, **kwargs):
-            messages = super()._convert_input(input).to_messages()
-            sc, prompt, pmap = _open_stream(self, messages, ward)
+            request = _settings(self, kwargs)
+            sc, send = _open(request, self._taintward_messages(input), ward)
             try:
-                inner = super().astream(prompt, config, stop=stop, **kwargs)
+                inner = super(Protected, request.llm).astream(
+                    ChatPromptValue(messages=send), config, stop=stop, **request.kwargs)
             except BaseException as e:
                 sc.end(None, exc=e, check=False)
                 raise
-            guard = Guard(sc, _Chunks(pmap))
+            guard = Guard(sc, _Chunks(sc.call.history))
             return async_items(guard, lambda: sc.arun(inner.__anext__()),
                                on_close=lambda: sc.arun(inner.aclose()))
 
+        def stream_events(self, input, config=None, *, version="v2", **kwargs):
+            if version != "v3":  # by way of ``astream``
+                return super().stream_events(input, config, version=version, **kwargs)
+            request, send = self._taintward_send(input, kwargs)
+            with _sending([send]):
+                return super(Protected, request.llm).stream_events(
+                    ChatPromptValue(messages=send), config, version=version, **request.kwargs)
+
+        def astream_events(self, input, config=None, *, version="v2", **kwargs):
+            if version != "v3":
+                return super().astream_events(input, config, version=version, **kwargs)
+            request, send = self._taintward_send(input, kwargs)
+
+            async def start():
+                with _sending([send]):
+                    return await super(Protected, request.llm).astream_events(
+                        ChatPromptValue(messages=send), config, version=version, **request.kwargs)
+            return start()
+
         def invoke(self, input, config=None, **kwargs):
-            if _IN_GUARDED_INVOKE.get():  # a stream fell back to invoke
+            messages = self._taintward_messages(input)
+            if _is_sent([messages]):  # by a stream of a model that has none
                 return super().invoke(input, config, **kwargs)
-            messages = super()._convert_input(input).to_messages()
-            pmap = ward.llm_placeholder_map()
-            with _llm_call(self, messages, ward, pmap) as call:
-                tok = _IN_GUARDED_INVOKE.set(True)
-                try:
-                    out = super().invoke(
-                        ChatPromptValue(messages=_send(call, pmap, ward)), config, **kwargs
-                    )
-                finally:
-                    _IN_GUARDED_INVOKE.reset(tok)
-                _finish(call, out, pmap, ward)
-            return restore_message(out, pmap)
+            request = _settings(self, kwargs)
+            with _llm_call(request, messages, ward) as call:
+                send = _send(call, request, ward)
+                with _sending([send]):
+                    out = super(Protected, request.llm).invoke(
+                        ChatPromptValue(messages=send), config, **request.kwargs)
+                return _finish(call, out, ward)
 
         async def ainvoke(self, input, config=None, **kwargs):
-            if _IN_GUARDED_INVOKE.get():  # a stream fell back to ainvoke
+            messages = self._taintward_messages(input)
+            if _is_sent([messages]):
                 return await super().ainvoke(input, config, **kwargs)
-            messages = super()._convert_input(input).to_messages()
-            pmap = ward.llm_placeholder_map()
-            with _llm_call(self, messages, ward, pmap) as call:
-                tok = _IN_GUARDED_INVOKE.set(True)
-                try:
-                    out = await super().ainvoke(
-                        ChatPromptValue(messages=_send(call, pmap, ward)), config, **kwargs
-                    )
-                finally:
-                    _IN_GUARDED_INVOKE.reset(tok)
-                _finish(call, out, pmap, ward)
-            return restore_message(out, pmap)
+            request = _settings(self, kwargs)
+            with _llm_call(request, messages, ward) as call:
+                send = _send(call, request, ward)
+                with _sending([send]):
+                    out = await super(Protected, request.llm).ainvoke(
+                        ChatPromptValue(messages=send), config, **request.kwargs)
+                return _finish(call, out, ward)
+
+        def generate(self, messages, *args, **kwargs):
+            if _is_sent(messages):  # by ``invoke``
+                return super().generate(messages, *args, **kwargs)
+            request = _settings(self, kwargs)
+            requests = _Requests(request, messages, ward)
+            with requests.sending() as send:
+                out = super(Protected, request.llm).generate(send, *args, **{**kwargs, **request.kwargs})
+            return requests.done(out)
+
+        async def agenerate(self, messages, *args, **kwargs):
+            if _is_sent(messages):
+                return await super().agenerate(messages, *args, **kwargs)
+            request = _settings(self, kwargs)
+            requests = _Requests(request, messages, ward)
+            with requests.sending() as send:
+                out = await super(Protected, request.llm).agenerate(send, *args, **{**kwargs, **request.kwargs})
+            return requests.done(out)
+
+        def get_num_tokens_from_messages(self, messages, *args, **kwargs):
+            if _COUNTING.get():
+                return super().get_num_tokens_from_messages(messages, *args, **kwargs)
+            with counted(self, list(messages)) as send:
+                return super().get_num_tokens_from_messages(send, *args, **kwargs)
+
+        def get_num_tokens(self, text, *args, **kwargs):
+            if _COUNTING.get():
+                return super().get_num_tokens(text, *args, **kwargs)
+            with counted(self, [HumanMessage(text)]) as send:
+                return super().get_num_tokens(send[0].content, *args, **kwargs)
+
+        def get_token_ids(self, text, *args, **kwargs):
+            if _COUNTING.get():
+                return super().get_token_ids(text, *args, **kwargs)
+            with counted(self, [HumanMessage(text)]) as send:
+                return super().get_token_ids(send[0].content, *args, **kwargs)
 
     Protected.__name__ = f"Protected{base.__name__}"
     Protected.__qualname__ = Protected.__name__
@@ -638,34 +874,9 @@ def _embed_model_name(emb: Any) -> str:
 
 
 def _embeddings_class(base: type) -> type:
-    from taintward.sdk.integrations._common import ward_of
-    from taintward.sdk.integrations._embed import embed_async, embed_sync
-
-    def gate(self, texts, send):
-        return embed_sync(ward_of(self), "langchain", "langchain", _embed_model_name(self),
-                          texts, send)
-
-    async def agate(self, texts, send):
-        return await embed_async(ward_of(self), "langchain", "langchain",
-                                 _embed_model_name(self), texts, send)
-
-    class Protected(base):  # type: ignore[misc, valid-type]
-        def embed_documents(self, texts, *args, **kwargs):
-            return gate(self, list(texts),
-                        lambda t: super(Protected, self).embed_documents(t, *args, **kwargs))
-
-        def embed_query(self, text, *args, **kwargs):
-            return gate(self, text,
-                        lambda t: super(Protected, self).embed_query(t, *args, **kwargs))
-
-        async def aembed_documents(self, texts, *args, **kwargs):
-            return await agate(self, list(texts),
-                               lambda t: super(Protected, self).aembed_documents(t, *args, **kwargs))
-
-        async def aembed_query(self, text, *args, **kwargs):
-            return await agate(self, text,
-                               lambda t: super(Protected, self).aembed_query(t, *args, **kwargs))
-    return Protected
+    from taintward.sdk.integrations._embed import protected_class
+    return protected_class(base, "langchain", _embed_model_name, (
+        "embed_documents", "embed_query", "aembed_documents", "aembed_query"))
 
 
 def protect_embeddings(embeddings: Any, *, ward: Ward | None = None) -> Any:

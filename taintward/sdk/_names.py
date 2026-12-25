@@ -391,9 +391,15 @@ def _plain(word: str) -> str:
     return "".join(c for c in w if not unicodedata.combining(c))
 
 
+# Dwayne "Rock" Stone
+_NICKNAME = re.compile(r"""(?<=\s)["\u201c]([^\W\d_]+)["\u201d](?=\s)""")
+
+
 def _tokens(value: str) -> tuple[list[str], list[str]] | None:
     """The words of a value that can be a name, and the same words in lower
     case without a final dot or comma, or None."""
+    if '"' in value or "\u201c" in value:
+        value = _NICKNAME.sub(r"\1", value)
     if len(value) > 80 or _NOT_IN_NAME.search(value):
         return None
     words = value.split()
