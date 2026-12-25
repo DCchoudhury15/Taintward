@@ -16,7 +16,11 @@ a { color: inherit } button { font: inherit; color: inherit; border: 0; backgrou
 h1, h2 { font: 400 1em/1.04 Head, Georgia, serif; color: var(--ink); letter-spacing: -.012em; text-wrap: balance }
 h1 { font-size: calc(var(--u) * 4.9) } h2 { font-size: calc(var(--u) * 3.7) } b, strong { font-weight: 600; color: var(--ink) }
 .off { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .9s } .ready #c { opacity: 1 } #c.over { cursor: pointer }
+/* a picture of the first view stands here until the real scene is drawn over it */
+#still { position: fixed; inset: 0 0 -2px; background: #050a09 url(still-wide.webp) center / cover }
+#c { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .5s } .drawn #c { opacity: 1 } .drawn #still { visibility: hidden; transition: visibility 0s .6s }
+@media (max-aspect-ratio: 19/20) { #still { background-image: url(still-tall.webp) } }
+ #c.over { cursor: pointer }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px }
 
 header { position: absolute; z-index: 5; inset: 0 0 auto; padding: 22px var(--pad); display: flex; align-items: center; gap: 36px; pointer-events: none } header a { pointer-events: auto; text-decoration: none }
@@ -80,13 +84,18 @@ dl { margin: 3.4vh 0 2.8vh; display: grid; grid-template-columns: max-content 1f
 .bars { display: block; height: 34px; margin-top: 1em; background: repeating-linear-gradient(90deg, #17211c 0 2px, transparent 2px 5px, #17211c 5px 6px, transparent 6px 8px, #17211c 8px 11px, transparent 11px 13px) }
 
 .end { position: relative; z-index: 1; height: 100vh; height: 100svh; min-height: 560px; margin-top: 60vh; padding: 11vh var(--pad) 0; text-align: center; pointer-events: none } .end a { pointer-events: auto } .end h2 { font-size: calc(var(--u) * 4.4) } .end .acts { justify-content: center; margin-top: 3.2vh }
-.flat #c { opacity: 1; background: url(still.webp) 70% 40% / cover } 
+ 
 footer { position: absolute; inset: auto var(--pad) 22px; display: flex; justify-content: space-between; gap: 10px 26px; flex-wrap: wrap; color: var(--dim); font-size: .94em } footer nav { display: flex; gap: 4px 24px; flex-wrap: wrap } footer a { text-decoration: none } footer a:hover { color: var(--ink) }
 
 /* a narrow window next to a wide one */
 @media (min-aspect-ratio: 95/100) and (max-aspect-ratio: 155/100) { .papers { grid-template-columns: 1fr minmax(250px, 30%) } }
 
 /* phones */
+/* a phone on its side: five pages do not fit next to each other, so they slide */
+@media (max-width: 1000px) and (min-aspect-ratio: 95/100) {
+  .pages { display: flex; gap: 26px; margin: 22px calc(var(--pad) * -1) 14px; padding: 12px 34px 34px var(--pad); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none } .pages li { flex: 0 0 min(66vw, 300px); scroll-snap-align: center } .page { padding: 1.3em 1.2em } .wax, .pages li:last-child .wax { width: 88px; right: -34px; bottom: 14px }
+  .say { top: 82px } h1 { font-size: 34px } .papers { grid-template-columns: minmax(0, 1fr) minmax(250px, 34%) } .receipt dl { grid-template-columns: minmax(0, 1fr) max-content }
+}
 @media (max-aspect-ratio: 95/100) {
   :root { --u: min(1.95vw, 1.2vh) } body { font-size: clamp(16px, 2vw, 22px) } header { padding: 14px var(--pad) } header nav { display: none } .logo { flex: 1 } .get { height: 48px; padding: 0 17px }
   h1 { font-size: min(9.6vw, 6.2vh) } h1 br { display: none } h2 { font-size: min(9.2vw, 5.6vh) } .trip h2 { white-space: normal; font-size: min(9.2vw, 5.6vh) }

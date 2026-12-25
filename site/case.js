@@ -4,8 +4,8 @@ import { sweep, rrect, cap, plate, poly, roundBox, disc, hexagon, rod, curve, me
 
 export const SIZE = { w: 42, d: 30, h: 7.6, lid: 4.4, r: 2.6, wall: .85, top: 6.3 };   // outside width, depth, height, lid height, corner, wall, height of the velvet
 
-export function surfaces() {
-  const v2 = k => new T.Vector2(k, k), hide = leatherGrain(), hide2 = hide.clone(), nap = napGrain(), scratch = brushed(), ring = rings(512, 1.5); hide.repeat.set(1 / 5, 1 / 5); hide2.repeat.set(1 / 5, 1 / 5); hide2.needsUpdate = true; scratch.repeat.set(1 / 4, 1 / 4); ring.repeat.set(1 / 6.4, 1 / 6.4);
+export async function surfaces(rest) {
+  const v2 = k => new T.Vector2(k, k), hide = leatherGrain(), hide2 = hide.clone(); await rest(); const nap = napGrain(), scratch = brushed(); await rest(); const ring = rings(); hide.repeat.set(1 / 5, 1 / 5); hide2.repeat.set(1 / 5, 1 / 5); hide2.needsUpdate = true; scratch.repeat.set(1 / 4, 1 / 4); ring.repeat.set(1 / 6.4, 1 / 6.4);
   return {
     leather: new T.MeshPhysicalMaterial({ color: '#1b5242', roughness: .5, normalMap: hide, normalScale: v2(.75), clearcoat: .4, clearcoatRoughness: .3 }),
     strap: new T.MeshPhysicalMaterial({ color: '#12382d', roughness: .46, normalMap: hide2, normalScale: v2(.6), clearcoat: .5, clearcoatRoughness: .28 }),

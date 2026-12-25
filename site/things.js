@@ -1,8 +1,7 @@
 // What the agent carries. Every thing lies flat, its middle at 0, its lowest point at y = 0.
 import { T, V, DEG, TAU, clamp, mix } from './stage.js';
-import { sweep, rrect, cap, slab, turn, plate, poly, disc, roundBox, hexagon, rod, curve, geo, merge, picture, dice, paperGrain } from './make.js';
+import { sweep, rrect, cap, slab, turn, plate, poly, disc, roundBox, hexagon, rod, curve, geo, merge, picture, dice, paperGrain, sculpt } from './make.js';
 import { mesh } from './case.js';
-import { solid, S } from './nets.js';
 
 const PX = 100, FONT = { serif: 'Head', sans: 'Text', mono: 'Mono', ink: 'Ink' };
 const text = (g, s, x, y, size, font, o = {}) => { g.font = `${o.weight || 400} ${size}px ${FONT[font]}`; g.fillStyle = o.color || '#111'; g.textAlign = o.align || 'left'; g.textBaseline = 'alphabetic'; if (o.gap !== undefined) g.letterSpacing = o.gap + 'px'; if (o.fit) { const w = g.measureText(s).width; if (w > o.fit) g.font = `${o.weight || 400} ${size * o.fit / w}px ${FONT[font]}`; } g.fillText(s, x, y); g.letterSpacing = '0px'; };
@@ -112,10 +111,9 @@ export function tin(M) {
   mesh(turn([[2.2, 0], [2.28, .1], [2.28, .85], [2.2, .9], [2.2, .98], [2.32, 1.02], [2.32, 1.5], [2.22, 1.62], [2.1, 1.62]], [1, 0, 1, 0, 1, 0, 1, 0], 48), M.brass, g); const c = []; for (let i = 0; i <= 48; i++) { const a = i / 48 * TAU; c.push([Math.cos(a) * 2.1, Math.sin(a) * 2.1, Math.cos(a), Math.sin(a)]); } mesh(cap(c, 0, 1.62, 4.6, 4.6), std({ map: top, roughness: .3, clearcoat: .8, clearcoatRoughness: .1 }), g); return g;
 }
 export function duck() { // it helps with the bugs
-  const g = new T.Group(), J = S.join, y = std({ color: '#f2b51a', roughness: .3, clearcoat: .85, clearcoatRoughness: .08 });
-  const body = p => { const q = [Math.abs(p[0]), p[1], p[2]]; let b = S.egg(p, [0, 1.7, -.5], [2.5, 1.8, 3.05]); b = J(b, S.egg(p, [0, 2.75, -3.05], [.95, .62, 1.05]), 1.2); b = J(b, S.ball(p, [0, 4.55, 1.0], 2.0), .9); b = J(b, S.egg(q, [2.18, 1.75, -1.25], [.40, .72, 1.45]), .34); return Math.max(b, -p[1]); };
-  mesh(solid(body, [-3.4, -.2, -4.8], [3.4, 7, 3.6], .17), y, g);
-  const bill = p => J(S.egg(p, [0, 4.42 - .1 * Math.abs(p[0]) + .05 * (p[2] - 3) ** 2, 3.05], [.98, .24, 1.0]), S.egg(p, [0, 4.05, 2.8], [.62, .16, .62]), .06); mesh(solid(bill, [-1.4, 3.6, 1.8], [1.4, 5.1, 4.4], .07), std({ color: '#e0661c', roughness: .34, clearcoat: .7, clearcoatRoughness: .1 }), g);
+  const g = new T.Group(), y = std({ color: '#f2b51a', roughness: .3, clearcoat: .85, clearcoatRoughness: .08 });
+  sculpt(mesh(new T.BufferGeometry(), y, g), 'duck');
+  sculpt(mesh(new T.BufferGeometry(), std({ color: '#e0661c', roughness: .34, clearcoat: .7, clearcoatRoughness: .1 }), g), 'bill');
   const eye = std({ color: '#0a0a0a', roughness: .05, clearcoat: 1 }), glint = new T.MeshBasicMaterial({ color: '#ffffff' }); for (const s of [1, -1]) { const e = mesh(new T.SphereGeometry(.34, 20, 16), eye, g); e.position.set(s * .84, 5.25, 2.62); e.scale.set(1, 1.15, .5); e.rotation.set(-.25, s * .42, 0, 'YXZ'); mesh(new T.SphereGeometry(.085, 10, 8), glint, g).position.set(s * .84 - .09, 5.42, 2.82); }
   return g;
 }

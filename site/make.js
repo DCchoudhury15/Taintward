@@ -1,5 +1,6 @@
 // Shapes and surfaces. One unit is one centimetre, y is up, z points at the visitor.
 import { T, TAU, DEG, clamp, mix } from './stage.js';
+import { early } from './ask.js';
 
 export const geo = (pos, nor, uv, ix) => {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
@@ -52,21 +53,13 @@ export const curve = (pts, n = 40, closed = false) => new T.CatmullRomCurve3(pts
 
 /* ---------- surfaces ---------- */
 export function picture(w, h, px, draw, color = true) { const c = document.createElement('canvas'); c.width = Math.round(w * px); c.height = Math.round(h * px); const g = c.getContext('2d'); g.scale(px, px); draw(g, w, h); const t = new T.CanvasTexture(c); if (color) t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; }
-const dice = (s = 7) => () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-export { dice };
-// A bump map (n by n heights that repeat) as normals
-function normals(h, n, k) { const d = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const a = (h[y * n + (x + 1) % n] - h[y * n + (x + n - 1) % n]) * k, b = (h[((y + 1) % n) * n + x] - h[((y + n - 1) % n) * n + x]) * k, l = Math.hypot(a, b, 1), i = (y * n + x) * 4; d[i] = (-a / l * .5 + .5) * 255; d[i + 1] = (-b / l * .5 + .5) * 255; d[i + 2] = (1 / l * .5 + .5) * 255; d[i + 3] = clamp(h[y * n + x]) * 255; } const t = new T.DataTexture(d, n, n); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t; }
-function noise(n, cells, seed) { const r = dice(seed), g = Array.from({ length: cells * cells }, r), h = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n * cells, v = y / n * cells, i = u | 0, j = v | 0, a = u - i, b = v - j, s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b), q = (p, k) => g[(k % cells) * cells + p % cells]; h[y * n + x] = mix(mix(q(i, j), q(i + 1, j), s), mix(q(i, j + 1), q(i + 1, j + 1), s), t); } return h; }
-export function leatherGrain(n = 512, cells = 44) {
-  const r = dice(3), P = Array.from({ length: cells * cells }, () => [r(), r()]), h = new Float32Array(n * n), low = noise(n, 7, 5), mid = noise(n, 90, 9);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n * cells, v = y / n * cells, i = u | 0, j = v | 0; let a = 9, b = 9; for (let q = -1; q < 2; q++) for (let p = -1; p < 2; p++) { const c = P[((j + q + cells) % cells) * cells + (i + p + cells) % cells], d = Math.hypot(i + p + c[0] - u, j + q + c[1] - v); if (d < a) { b = a; a = d; } else if (d < b) b = d; } h[y * n + x] = Math.pow(clamp((b - a) * 2.1), .55) * (.72 + .28 * low[y * n + x]) + mid[y * n + x] * .08; }
-  return normals(h, n, 1.7);
-}
-export function napGrain(n = 256) { const r = dice(21), h = new Float32Array(n * n), a = noise(n, 64, 4), b = noise(n, 9, 8); for (let i = 0; i < n * n; i++) h[i] = a[i] * .5 + r() * .5 + b[i] * .6; return normals(h, n, 1.1); }
-export function paperGrain(n = 256) { const a = noise(n, 100, 14), b = noise(n, 40, 18), c = noise(n, 12, 2), h = new Float32Array(n * n); for (let i = 0; i < n * n; i++) h[i] = a[i] * .35 + b[i] * .35 + c[i] * .4; return normals(h, n, 1.2); }
-export function brushed(n = 256) { const r = dice(31), h = new Float32Array(n * n); for (let y = 0; y < n; y++) { let v = r(); for (let x = 0; x < n; x++) { if (r() < .03) v = r(); h[y * n + x] = v; } } return normals(h, n, .25); }
-// The rings of the Taintward pattern, pressed into a surface
-export function rings(n = 512, line = 1.1) { const h = new Float32Array(n * n), c = n / 2; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let d = 99; for (const [a, b] of [[0, 0], [n, 0], [0, n], [n, n], [c, c], [c, -c], [-c, c], [n + c, c], [c, n + c]]) d = Math.min(d, Math.abs(Math.hypot(x - a, y - b) - c * 1.0)); h[y * n + x] = 1 - Math.exp(-d * d / (line * line * 3.2)); } return normals(h, n, 1.5); }
+export { dice } from './work.js';
+// The number work for these is done beside the page (work.js). Whoever draws first waits for `waiting`.
+export const waiting = [];
+const grain = (name, n) => { const t = new T.DataTexture(null, n, n); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; waiting.push(early[name].then(d => { t.image.data = d; t.needsUpdate = true; })); return t; };
+export const leatherGrain = () => grain('leather', 512), napGrain = () => grain('nap', 256), paperGrain = () => grain('paper', 256), brushed = () => grain('brushed', 256), rings = () => grain('rings', 512);   // rings: the Taintward pattern, pressed into a surface
+// a sculpted shape: the mesh is there at once, its form comes from the worker
+export const sculpt = (m, name) => { waiting.push(early[name].then(s => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(s.position, 3)); g.setAttribute('normal', new T.BufferAttribute(s.normal, 3)); g.setIndex(new T.BufferAttribute(s.index, 1)); m.geometry = g; })); return m; };
 
 // velvet keeps its light at the edges, and lies a little differently in every place
 export function velvet(color, sheen, nap, size = 3) {

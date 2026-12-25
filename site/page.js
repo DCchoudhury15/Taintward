@@ -1,5 +1,6 @@
 // What the visitor can do on the page.
 import { openCase, PRIVATE, viewOf } from './scene.js';
+import { ask } from './ask.js';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t), Cap = s => s[0].toUpperCase() + s.slice(1);
 
@@ -52,9 +53,9 @@ $('#dest').onclick = e => { const b = e.target.closest('button'); if (b) send(b.
 /* ---------- own words, checked by the real library ---------- */
 const SAMPLES = ['Dear Maya Iyer,\nyour card 5555 5555 5555 4444 was charged twice. We will call you on 415-555-0199 and write to maya.iyer@example.com.', 'POST /login 200\nemail: maya.iyer@example.com\npassword: blue-Lantern-42\nduration: 312ms', 'my name is maya iyer, please write to maya at example dot com'];
 const PLACE = { PERSON: 'badge', EMAIL_ADDRESS: 'envelope', CREDIT_CARD: 'card', PHONE_NUMBER: 'phone' }, SEAT = ['card', 'envelope', 'phone', 'badge'];
-let lib = null, loading = null; const own = $('#own'), need = () => loading ||= import('./taintward.js').then(m => { lib = m; for (let i = 0; i < 6; i++) SAMPLES.forEach(t => m.redactPayload(t, 'llm', { placeholders: new m.PlaceholderMap() })); check(); pages(); });
-function check() {
-  if (!lib) return; const t = own.value, a = performance.now(), found = lib.detectText(t), map = new lib.PlaceholderMap(), out = t && lib.redactPayload(t, 'llm', { placeholders: map }), ms = performance.now() - a;
+let lib = false, loading = null, asked = 0; const own = $('#own'), need = () => loading ||= ask('library').then(() => { lib = true; check(); return pages(); });   // the library runs in a worker (work.js), so it never holds up the page
+async function check() {
+  if (!lib) return; const t = own.value, mine = ++asked, { found, out, ms } = await ask('check', t); if (mine !== asked) return;
   $('#ownWho').textContent = t.trim() ? 'What the model gets:' : ''; $('#ownMsg').innerHTML = esc(out).replace(/&lt;[A-Z][A-Z_]*_\d+>/g, m => `<mark class="model">${m}</mark>`);
   const tags = [...out.matchAll(/<[A-Z][A-Z_]*_\d+>/g)].map(m => m[0]), seat = {}; found.forEach((f, i) => { const n = PLACE[f.entityType]; if (n && !seat[n]) seat[n] = tags[i]; }); found.forEach((f, i) => { if (!Object.values(seat).includes(tags[i])) { const n = SEAT.find(k => !seat[k]); if (n) seat[n] = tags[i]; } });
   const n = new Set(tags).size; $('#ownSay').innerHTML = !t.trim() ? 'Type something, or take one of the three texts above.' : n ? `<b>${n} private ${n === 1 ? 'thing' : 'things'}</b> found in ${ms < 1 ? ms.toFixed(1) : Math.round(ms)} ms, on your own machine.` : t === SAMPLES[2] ? '<b>Nothing found.</b> A name in small letters and a spelled-out address: both slip through today.' : '<b>Nothing found.</b> If something in there is private, it slipped through.';
@@ -66,13 +67,13 @@ $('.picks').onclick = e => { const b = e.target.closest('button'); if (!b) retur
 
 /* ---------- the log: every seal covers its page and the seal before ---------- */
 const LOG = [[['email', 'the model', 'model'], ['name', 'the model', 'model']], [['card number', 'an API', 'api'], ['phone', 'an API', 'api']], [['card number', 'the model', 'model'], ['address', 'a log', 'api']], [['email', 'database', 'db'], ['name', 'database', 'db']], [['password', 'the model', 'model'], ['email', 'an API', 'api']]];
-let cutAt = -1, seals = null; const hash = s => lib.createHash().update(s).digest('hex'), chain = cut => { let prev = '0'.repeat(64); return LOG.map((p, i) => prev = hash(JSON.stringify({ page: i + 1, rows: p.map((r, j) => i === cut && j === 0 ? 'nothing' : r.slice(0, 2)), prev }))); };
-function pages() {
-  const now = lib ? chain(cutAt) : null; if (lib && !seals) seals = chain(-1); const f = h => h ? h.slice(0, 4) + ' ' + h.slice(4, 8) : '';
+let cutAt = -1, seals = null, turned = 0; const chain = cut => ask('seals', LOG.map((p, i) => p.map((r, j) => i === cut && j === 0 ? 'nothing' : r.slice(0, 2))));
+async function pages() {
+  const mine = ++turned, now = lib ? await chain(cutAt) : null; if (lib && !seals) seals = await chain(-1); if (mine !== turned) return; const f = h => h ? h.slice(0, 4) + ' ' + h.slice(4, 8) : '';
   $('#pages').innerHTML = LOG.map((p, i) => { const bad = cutAt >= 0 && i >= cutAt; return `<li class="${bad ? 'bad' : ''}"><button class="page paper" data-i="${i}" aria-label="Page ${i + 1}${bad ? ', seal broken' : ''}"><h3>Page ${i + 1}<small>went to</small></h3>${p.map((r, j) => `<p class="${i === cutAt && j === 0 ? 'gone' : ''}"><s style="${i === cutAt && j === 0 ? '' : 'background:none;text-decoration:none'}">${r[0]}</s>${i === cutAt && j === 0 ? '<em>nothing</em>' : ''}<i class="${r[2]}">${r[1]}</i></p>`).join('')}<code>${bad ? `was ${f(seals?.[i])}\n<span class="cut">now ${f(now?.[i])}</span>` : `seal\n${f(seals?.[i])}`}</code></button><span class="wax" style="animation-delay:${bad ? (i - cutAt) * 90 : 0}ms"><img src="seal.webp" alt=""><img src="seal-broken.webp" alt=""></span></li>`; }).join('');
   const k = LOG.length - cutAt; $('#verdict').innerHTML = cutAt < 0 ? 'Five pages, five good seals.' : `<b>Caught.</b> You wiped the ${LOG[cutAt][0][0]} from page ${cutAt + 1}, so ${k === 1 ? 'its seal does not fit any more.' : `its seal and the ${k === 2 ? 'one' : ['', '', '', 'two', 'three', 'four'][k]} after it do not fit any more.`}`; $('#restore').hidden = cutAt < 0;
 }
-$('#pages').onclick = e => { const b = e.target.closest('.page'); if (!b) return; const i = +b.dataset.i; cutAt = cutAt === i ? -1 : i; const go = () => { pages(); $$('.page')[i].focus({ preventScroll: true }); }; lib ? go() : need().then(go); }; $('#restore').onclick = () => { cutAt = -1; pages(); };
+$('#pages').onclick = e => { const b = e.target.closest('.page'); if (!b) return; const i = +b.dataset.i; cutAt = cutAt === i ? -1 : i; const go = async () => { await pages(); $$('.page')[i].focus({ preventScroll: true }); }; lib ? go() : need().then(go); }; $('#restore').onclick = () => { cutAt = -1; pages(); };
 
 /* ---------- install ---------- */
 const CODE = {
@@ -89,7 +90,7 @@ const secs_ = $$('main > section'), trip = $('.trip'), steps = $$('.step'); let 
 function enter(to) {
   here = to; mood.look = null; if (to !== 'hero') { hover(null); note.className = ''; noteFor = null; for (const n of PRIVATE) things[n].held = false; S.lift(null); game.run = false; } else for (const n of game.found) things[n].held = !game.done;
   if (to === 'hero') { S.show(game.done ? 'model' : 'real'); S.to('model'); } else if (to === 'trip') { S.show('real'); S.to('model'); } else if (to === 'who') send(dest); else if (to === 'yours') { S.to('model'); need(); check(); } else if (to === 'end') S.to('model');
-  if (to === 'shut') need(); mood.want = to === 'end' ? .2 : .6;
+  if (to !== 'hero') need(); mood.want = to === 'end' ? .2 : .6;
 }
 function place() {
   const H = innerHeight; let i = 0, k = 1; for (let j = 1; j < secs_.length; j++) { const a = clamp((H * .98 - secs_[j].getBoundingClientRect().top) / (H * .78)); if (a > 0) { i = j; k = a; } }

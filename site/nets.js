@@ -1,9 +1,8 @@
 // From a distance formula to a smooth mesh (surface nets). For sculpted things: animals, handles, soft shells.
 //   import { solid, S } from './nets.js';
 //   const f = p => S.join(S.ball(p, [0,1,0], .5), S.limb(p, [0,0,0], [0,1,0], .2, .3), .15);
-//   const geometry = solid(f, [-1,-1,-1], [1,2,1], .03, { colour: p => [r,g,b] });      // p is [x, y, z]
+//   const shape = solid(f, [-1,-1,-1], [1,2,1], .03, { colour: p => [r,g,b] });      // p is [x, y, z]; the answer is plain lists of numbers
 // f must be close to a true distance (gradient about 1), else parts can be missed.
-import * as T from './three.module.min.js';
 const { hypot, min, max, abs } = Math;
 const lerp = (a, b, t) => a + (b - a) * t;
 export const S = {
@@ -44,5 +43,5 @@ export function solid(f, lo, hi, cell, { colour, uv } = {}) {
     if (a !== v[at(i, j, k + 1)] < 0) quad(id[at(i - 1, j - 1, k)], id[at(i, j - 1, k)], id[at(i, j, k)], id[at(i - 1, j, k)], !a); }
   const N = pos.length / 3, nor = new Float32Array(N * 3), col = colour && new Float32Array(N * 3), tex = uv && new Float32Array(N * 2);
   for (let q = 0; q < N; q++) { const p = [pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]]; grad(p, g); nor.set(g, q * 3); if (col) col.set(colour(p, g), q * 3); if (tex) tex.set(uv(p, g), q * 2); }
-  const G = new T.BufferGeometry(); G.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); G.setAttribute('normal', new T.BufferAttribute(nor, 3)); if (col) G.setAttribute('color', new T.BufferAttribute(col, 3)); if (tex) G.setAttribute('uv', new T.BufferAttribute(tex, 2)); G.setIndex(ix); return G;
+  return { position: new Float32Array(pos), normal: nor, color: col || null, uv: tex || null, index: new Uint32Array(ix) };
 }

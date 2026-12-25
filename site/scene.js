@@ -1,6 +1,6 @@
 // The scene: the case on its desk, the light, the camera, and everything that moves in it.
 import { T, V, DEG, stage, studio, calm, follow, clamp, mix, ease, ramp } from './stage.js';
-import { roundBox, disc, rod, curve } from './make.js';
+import { roundBox, disc, rod, curve, waiting } from './make.js';
 import { surfaces, buildCase, guard, mesh, SIZE } from './case.js';
 import * as X from './things.js';
 
@@ -38,12 +38,12 @@ export const tall = () => innerWidth / innerHeight < .95, viewOf = k => ({ tag: 
 
 export async function openCase(canvas) {
   await Promise.all(['400 40px Head', '500 40px Text', '700 40px Text', '700 40px Mono', '500 40px Mono', '40px Ink'].map(f => document.fonts.load(f)));
-  const st = stage(canvas, { fov: 24, near: 40, far: 320, bloom: .35, cut: 1.2, exposure: 1, vignette: .35, aoSize: 2.6 }), { scene: S, cam, R } = st, M = surfaces();
+  const st = stage(canvas, { fov: 24, near: 40, far: 320, bloom: .35, cut: 1.2, exposure: 1, vignette: .35, aoSize: 2.6 }), { scene: S, cam, R } = st, rest = () => new Promise(r => setTimeout(r)); await rest(); const M = await surfaces(rest); await rest();   // built in small steps, so that the page can be read and scrolled meanwhile
   S.background = new T.Color('#050a09');
   S.environment = studio(R, '#070d0b', [[34, 30, 74, 52, -44, '#fff0d8', 9], [14, 60, -80, 34, -34, '#d6e4ff', 5], [70, 10, 0, 74, -30, '#fff4e4', 3.2], [30, 40, 90, 20, 40, '#ffd7a0', 1.6], [240, 240, 0, -50, 0, '#0b1a15', .6], [110, 30, -20, 14, 110, '#d8c6a2', 1.5], [70, 26, 14, -46, 38, '#ffe6c4', 1.4], [64, 22, -20, -27, 76, '#fff1de', 1.5], [120, 34, 0, -34, 80, '#ffe9d0', .55], [70, 44, -62, -57, 48, '#ffe9d0', 1.0]], .035); S.environmentIntensity = .8;
   const key = new T.DirectionalLight('#fff0da', 2.6); key.position.set(34, 58, -26); key.castShadow = true; Object.assign(key.shadow.camera, { left: -56, right: 44, top: 50, bottom: -50, near: 10, far: 150 }); key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -.001; key.shadow.normalBias = .04; key.shadow.radius = .5; S.add(key, key.target);
   const fill = new T.DirectionalLight('#ffe9cc', .9); fill.position.set(-30, 22, 70); S.add(fill);
-  const C = buildCase(M, SLOTS), B = C.body; S.add(C.g);
+  await rest(); const C = buildCase(M, SLOTS), B = C.body; S.add(C.g);
   const desk = mesh(new T.PlaneGeometry(500, 400), M.desk); { const uv = desk.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 500, uv.getY(i) * 400); } desk.rotation.x = -Math.PI / 2; desk.castShadow = false; desk.renderOrder = 9; S.add(desk); C.g.traverse(o => { if (o.isMesh) o.renderOrder = { quilt: 6, pit: 5, velvet: 4, leather: 2 }[Object.keys(M).find(k => M[k] === o.material)] || 0; });   // near things first, so that hidden ones cost nothing
 
   /* the things, each in its cut-out */
@@ -51,6 +51,7 @@ export async function openCase(canvas) {
   const paper = (n, words, kind) => { const g = new T.Group(), t = X.tag(words, PAPER[n][0], kind, M); t.position.y = n === 'phone' ? .75 : .45; t.rotation.y = PAPER[n][1] * DEG; g.add(t); return g; };
   const face = (n, kind) => kind === 'real' ? draw[n](REAL[n]) : kind === 'db' ? draw[n](TWIN[n], n === 'card' ? ['#7cc4a5', '#4aa884', '#062018'] : GREEN) : kind === 'none' ? new T.Group() : paper(n, kind === 'api' ? '[PII]' : HOLD[n], kind);
   const things = {}; for (const s of SLOTS) {
+    await rest();
     const o = new T.Group(), hit = new T.Mesh(new T.BoxGeometry(...s.size)); hit.position.y = s.size[1] / 2; hit.visible = false; o.add(hit); o.position.set(s.x, SIZE.top - s.deep, s.z); B.add(o); const t = things[s.name] = { name: s.name, slot: s, o, hit, priv: PRIVATE.includes(s.name), sides: {}, kind: 'real', next: null, k: 1, wait: 0, up: 0, want: 0, hop: 0, y: SIZE.top - s.deep };
     if (t.priv) { t.sides.real = face(s.name, 'real'); o.add(t.sides.real); } else { const m = make[s.name](); if (s.name === 'duck') m.rotation.y = -46 * DEG; if (s.name === 'keys') m.rotation.y = 8 * DEG; o.add(m); }
   }
@@ -96,7 +97,7 @@ export async function openCase(canvas) {
     },
     onStep: () => {},
   };
-  st.onSize(() => { aim(); awake = Math.max(awake, 1); });
+  st.onSize((w, h, same) => { aim(); if (!same) awake = Math.max(awake, 1); });
 
   st.run((dt, t) => {
     if (document.hidden) return false; awake -= dt; api.onStep(dt, t); if (still) return false; ptr.x = follow(ptr.x, ptr.tx, 3.2, dt); ptr.y = follow(ptr.y, ptr.ty, 3.2, dt); let moved = false;
@@ -110,6 +111,6 @@ export async function openCase(canvas) {
     const bx = mood.x, by = mood.y; mood.x = follow(mood.x, clamp(x, -.8, .8), 9, dt); mood.y = follow(mood.y, clamp(y, -.5, .6), 9, dt); mood.v = follow(mood.v, mood.want, 6, dt); mood.blink -= dt; if (mood.blink < 0) { mood.shut = 1; mood.blink = 2.6 + (t * 7.3 % 1) * 3.4; } if (mood.shut > 0) { mood.shut -= dt * 5.5; awake = Math.max(awake, .1); } if (Math.abs(bx - mood.x) + Math.abs(by - mood.y) > .0008) awake = Math.max(awake, .1); G.pose(mood.x, mood.y, calm ? 0 : Math.sin(clamp(mood.shut) * Math.PI), mood.v);
     if (moved) { st.shadows(); awake = Math.max(awake, .25); }
     if (awake < 0) return false; aim();
-  });
+  }, Promise.all(waiting));
   st.shadows(); return api;
 }
