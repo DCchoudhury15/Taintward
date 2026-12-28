@@ -96,6 +96,7 @@ NOT_COVERED = {
     ("anthropic", "beta.organization.plugins.versions.create", "files"): STORED,
     ("anthropic", "organization.plugins.create", "files"): STORED,
     ("anthropic", "organization.plugins.versions.create", "files"): STORED,
+    ("anthropic", "beta.organization.claude_tag.bundles.create", "instructions"): STORED,
     ("anthropic", "beta.organization.claude_tag.bundles.update", "instructions"): STORED,
     ("anthropic", "beta.skills.create", "files"): STORED,
     ("anthropic", "beta.skills.versions.create", "files"): STORED,
